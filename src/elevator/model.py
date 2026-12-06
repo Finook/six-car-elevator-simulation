@@ -91,6 +91,17 @@ class Passenger:
     destination: int
     mass: float
 
+    def validate(self, settings, existing_ids):
+        if type(self.id) is not int or self.id in existing_ids:
+            raise ValueError(f"invalid or duplicate passenger ID: {self.id}")
+        if not isfinite(self.arrival) or self.arrival < 0:
+            raise ValueError(f"invalid arrival_s for passenger {self.id}")
+        if (not settings.serves(self.origin) or not settings.serves(self.destination)
+                or self.origin == self.destination):
+            raise ValueError(f"invalid journey floors for passenger {self.id}: {self.origin} -> {self.destination}")
+        if not isfinite(self.mass) or not 0 < self.mass <= settings.max_kg:
+            raise ValueError(f"passenger {self.id} mass_kg must be positive and fit an empty car")
+
 
 class State(StrEnum):
     WAITING = "waiting"

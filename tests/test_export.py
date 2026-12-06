@@ -5,6 +5,8 @@ from pathlib import Path
 
 from src.elevator.batch import main
 from src.elevator.export import Version, export_run, verified_run
+from src.elevator.model import Phase
+from src.elevator.replay import Replay
 from src.elevator.run import execute
 from src.elevator.scenario import digest, load_scenario
 
@@ -48,3 +50,22 @@ def test_batch_triplet_reuses_only_verified_outputs(tmp_path):
     with (exports[-1] / "summary.csv").open(newline="") as f:
         row, = csv.DictReader(f)
     assert (float(row["distance_m"]), float(row["trace_distance_m"]), float(row["trace_empty_distance_m"])) == (16, 32, 16)
+
+
+def test_rejection_at_cutoff_preserves_both_scale_and_confirmed_load(tmp_path):
+    cfg = load_scenario(ROOT / "configs/short-journey.json")
+    config = cfg.config()
+    config["settings"].update(cars=1, max_kg=150)
+    config["cutoff_s"] = 4.5
+    (tmp_path / "test.json").write_text(json.dumps(config))
+    (tmp_path / "input.csv").write_text("id,arrival_s,origin,destination,mass_kg\n1,0,1,5,80\n2,0,1,5,90\n")
+    cfg = load_scenario(tmp_path / "test.json")
+    run = execute(cfg, "F")
+    rp = Replay(run)
+    rp.seek(4.5)
+    assert rp.cars[0].phase == Phase.EXITING and rp.cars[0].load_kg == 170
+    dest = export_run(tmp_path, cfg, run, VERSION)
+    state = json.loads((dest / "service-state.json").read_text())
+    car, = state["cars"]
+    assert (car["load_kg"], car["scale_kg"], car["onboard"]) == (80, 170, [1])
+    assert (run.metrics["waiting"], run.metrics["onboard"], run.metrics["rejections"]) == (1, 1, 1)

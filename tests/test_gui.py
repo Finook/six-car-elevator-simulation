@@ -70,7 +70,7 @@ def test_pause_change_speed_replay_and_export_same_as_batch(app, tmp_path):
         assert (app.replay.now, app.replay.cursor) == paused
         app.rewind_button.invoke()
         wait_for(app, lambda: app.replay.now > .05)
-        set_speed(app, "64")
+        set_speed(app, "16" if speed == "1" else "64")
         wait_for(app, lambda: not app.playing)
         assert app.replay.now == 28 and app.replay.completed == 1
         app.endpoint.invoke()

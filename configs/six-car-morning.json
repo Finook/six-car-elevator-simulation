@@ -1,0 +1,8 @@
+{
+  "scenario_id": "six-car-morning",
+  "passengers": "../data/examples/six-car-morning.csv",
+  "settings": {"period": "morning"},
+  "arrivals_until_s": 1,
+  "cutoff_s": 120,
+  "traffic": {"source": "one simultaneous request per reference sector"}
+}

@@ -63,15 +63,11 @@ def read_passengers(raw, settings, arrivals_until):
                 raise ValueError("wrong number of fields or empty field")
             pid, origin, dest = (int(row[key]) for key in ("id", "origin", "destination"))
             arrival, mass = float(row["arrival_s"]), float(row["mass_kg"])
-            if pid in ids:
-                raise ValueError(f"duplicate passenger ID {pid}")
-            if not 0 <= arrival < arrivals_until:
+            passenger = Passenger(pid, arrival, origin, dest, mass)
+            passenger.validate(settings, ids)
+            if arrival >= arrivals_until:
                 raise ValueError(f"arrival_s must be in [0, {arrivals_until})")
-            if not settings.serves(origin) or not settings.serves(dest) or origin == dest:
-                raise ValueError(f"invalid journey floors {origin} -> {dest}")
-            if not 0 < mass <= settings.max_kg:
-                raise ValueError(f"mass_kg must be positive and fit an empty car ({settings.max_kg} kg)")
-            passengers.append(Passenger(pid, arrival, origin, dest, mass))
+            passengers.append(passenger)
             ids.add(pid)
     except (ValueError, csv.Error) as exc:
         raise ValueError(f"CSV line {reader.line_num}: {exc}") from exc
@@ -93,8 +89,9 @@ def load_scenario(path):
         options = config.get("settings", {})
         if not isinstance(options, dict):
             raise ValueError("settings must be an object")
+        names = {f.name for f in fields(Settings)}
         for key, value in options.items():
-            if key not in {f.name for f in fields(Settings)}:
+            if key not in names:
                 raise ValueError(f"unknown setting: {key}")
             if key != "period":
                 number(value, key)

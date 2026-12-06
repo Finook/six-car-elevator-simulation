@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from src.elevator.run import execute
+from src.elevator.model import Passenger
 from src.elevator.scenario import load_scenario
 
 
@@ -94,3 +95,13 @@ def test_nonreference_sectors_report_before_running():
     assert execute(cfg, "F").status == "complete"
     with pytest.raises(ValueError, match="19 floors"):
         execute(cfg, "T")
+
+
+def test_wait_percentile_and_strict_threshold_from_two_boardings():
+    cfg = sample()
+    cfg = replace(cfg, passengers=(*cfg.passengers, Passenger(2, 0, 1, 5, 75)), cutoff_s=1000,
+                  settings=replace(cfg.settings, opening=119, cars=1))
+    run = execute(cfg, "N")
+    assert [p.boarded_s for p in run.journeys] == [120, 121]
+    assert run.metrics["wait_over_120_fraction"] == .5
+    assert run.metrics["mean_wait_s"] == 120.5 and run.metrics["p95_wait_s"] == pytest.approx(120.95)

@@ -1,0 +1,2 @@
+data/examples/*.csv text eol=lf
+data/frozen/*.csv text eol=lf

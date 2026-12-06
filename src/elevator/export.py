@@ -75,7 +75,14 @@ def export_run(parent, scenario, run, version):
         write_csv(staging / "cars.csv", run.car_metrics[0].keys(), run.car_metrics)
         write_csv(staging / "passengers.csv", Journey.__dataclass_fields__,
                   (asdict(j) for j in run.journeys))
-        write_json(staging / "service-state.json", asdict(run.service_state))
+        state = asdict(run.service_state)
+        readings = {car.id: car.load_kg for car in run.service_state.cars}
+        for event in run.events[:run.service_event_count]:
+            if event.car_id is not None and event.load_kg is not None:
+                readings[event.car_id] = event.load_kg
+        for car in state["cars"]:
+            car["scale_kg"] = readings[car["id"]]
+        write_json(staging / "service-state.json", state)
         write_json(staging / "scenario.json", scenario.config())
         (staging / "input.csv").write_bytes(scenario.input_bytes)
         with (staging / "events.jsonl").open("w", encoding="utf-8", newline="\n") as output:

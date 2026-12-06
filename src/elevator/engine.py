@@ -69,14 +69,7 @@ class Engine:
             if settings.period == Period.LUNCH:
                 self._schedule(LUNCH_SWITCH, Priority.CLOCK, 0)
         for p in passengers:
-            if type(p.id) is not int or p.id in self._inputs:
-                raise ValueError(f"invalid or duplicate passenger ID: {p.id}")
-            if not isfinite(p.arrival) or p.arrival < 0:
-                raise ValueError(f"invalid arrival for passenger {p.id}")
-            if not settings.serves(p.origin) or not settings.serves(p.destination) or p.origin == p.destination:
-                raise ValueError(f"invalid journey floors for passenger {p.id}")
-            if not isfinite(p.mass) or not 0 < p.mass <= settings.max_kg:
-                raise ValueError(f"passenger {p.id} must fit an empty car")
+            p.validate(settings, self._inputs)
             self._inputs[p.id] = p
             self._schedule(p.arrival, Priority.ARRIVAL, p.id)
 

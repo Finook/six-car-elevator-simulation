@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 
 from src.elevator.engine import Engine
+from src.elevator.model import Passenger, Phase
 from src.elevator.replay import Replay
 from src.elevator.run import execute
 from src.elevator.scenario import POLICIES, load_scenario
@@ -42,3 +43,22 @@ def test_passenger_completion_standby_and_calendar_are_separate():
     run = execute(replace(cfg, cutoff_s=1790), "T")
     assert run.metrics["completion_s"] < run.last_standby_arrival_s < run.trace_end_s == 1790
     assert run.calendar_empty_s is None
+
+
+def test_three_distinct_finite_milestones():
+    cfg = load_scenario(ROOT / "configs/short-journey.json")
+    people = (*cfg.passengers, Passenger(2, 100, 5, 1, 75))
+    run = execute(replace(cfg, passengers=people, arrivals_until_s=101, cutoff_s=130), "T")
+    assert (run.last_standby_arrival_s, run.metrics["completion_s"], run.calendar_empty_s) == (28, 125, 128)
+
+
+def test_six_simultaneous_departures_replay_each_passenger_once():
+    cfg = load_scenario(ROOT / "configs/six-car-morning.json")
+    rp = Replay(execute(cfg, "T"))
+    for at in sorted({e.time for e in rp.run.events} | {7}):
+        rp.seek(at)
+        assert rp.queues.total() + sum(c.onboard for c in rp.cars) + rp.completed == 6
+        if at == 7:
+            assert all(c.phase == Phase.MOVING and c.onboard == 1 and c.load_kg == 75 for c in rp.cars)
+            assert all(c.position(cfg.settings, at) == pytest.approx(1.125) for c in rp.cars)
+    assert rp.completed == 6
