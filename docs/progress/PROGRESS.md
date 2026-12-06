@@ -9,7 +9,7 @@
 - 阶段 0 基线为 `stage-0-complete`，首条提交说明为 `Initialize project repository and proposal baseline`。使用 `git rev-parse 'stage-0-complete^{commit}'` 查看确切提交。
 - [系统模型](../requirements/system-model.md)和[控制器规格](../requirements/controller-contract.md)已纳入 D1 空车预测载重归零、D2 等满 120 s 触发恢复、D3 开始上客时锁定名单。负责人已逐项确认 A，交接时以正式规则为准。
 - [英文方法章节](../report/03-methodology.md)记录了参考系统、信息边界、三项决定及配对实验设计。规则提交为 `44d58f9`，英文方法章节提交为 `ac6f586`。本阶段最后提交为 `Accept stage one requirements and model specification`，可用 `git rev-parse 'stage-1-complete^{commit}'` 获取完整提交号。
-- **当前断点**　单车核算 `c9f163f`、并发与预约 `36c53bd` 已推送。实载拒载、释放和独占接客已通过 18 项累计测试。下一步用混合客流逐时刻复核物理不变量，整理阶段验收证据，更新英文实现与验证章节。
+- **当前断点**　拒载与恢复提交 `f1b4f81` 已推送。新增六车 60 人混合行程的逐时刻核对，并修正轿厢刚清空时普通登梯抢先于独占恢复的问题。全部 30 项测试通过。下一步完成英文实现与验证章节、复核链接及发布阶段标签。
 
 ## 阶段状态
 

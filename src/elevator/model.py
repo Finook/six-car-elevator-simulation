@@ -86,6 +86,7 @@ class Phase(StrEnum):
     MOVING = "moving"
     OPENING = "opening"
     ALIGHTING = "alighting"
+    READY = "boarding list locked"
     BOARDING = "boarding"
     EXITING = "rejected entrant exiting"
     DWELL = "open dwell"
@@ -112,6 +113,12 @@ class Stop:
 
 @dataclass(frozen=True, slots=True)
 class CarView:
+    """load_kg is the last stable measurement for confirmed occupants.
+
+    During a rejected exit the trial reading remains in the private physical trace.
+    The current motion target or active service stop is route[0].
+    """
+
     id: int
     position: float
     direction: int
@@ -152,3 +159,4 @@ class Event:
     floor: int | None = None
     passenger_id: int | None = None
     load_kg: float | None = None
+    target_floor: int | None = None

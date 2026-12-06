@@ -46,6 +46,7 @@ def test_equal_visible_inputs_then_actual_load_and_exclusive_recovery():
     heavy.run(34)
     assert (light.timestamps(24)[1], light.snapshot().cars[0].load_kg) == (34, 1780)
     assert [(e.time, e.load_kg) for e in events(heavy, "rejected")] == [(34, 1810)]
+    assert events(heavy, "rejected_exiting")[0].load_kg == 1810
     assert heavy.counts() == (1, 23, 0)
     assert heavy.snapshot().cars[0].phase == Phase.EXITING
     assert heavy.timestamps(24) == (25.5, None, None)
@@ -55,7 +56,8 @@ def test_equal_visible_inputs_then_actual_load_and_exclusive_recovery():
     assert events(heavy, "rejected_exit_complete")[0].load_kg == 1720
     assert [(e.time, e.car_id) for e in events(heavy, "recovery_assigned")] == [(35, 2)]
     heavy.run()
-    assert heavy.timestamps(24) == (25.5, 42, 38 + 7 + heavy.settings.travel_time(2, 5) + 3)
+    # Recovered at 42, departs floor 2 at 45, alights three seconds after arrival.
+    assert heavy.timestamps(24) == (25.5, 42, 45 + heavy.settings.travel_time(2, 5) + 3)
     assert heavy.counts() == (0, 0, 24)
     assert len(events(heavy, "rejected")) == 1
 
@@ -142,3 +144,24 @@ def test_future_requests_and_individual_onboard_masses_are_hidden():
     a.run(13)
     b.run(13)
     assert [x.snapshot().cars[0].load_kg for x in (a, b)] == [90, 60]
+
+
+@pytest.mark.parametrize("already_on_list", [False, True])
+def test_recovery_claims_a_newly_empty_car_before_an_unstarted_transfer(already_on_list):
+    people = [Passenger(1, 0, 1, 5, 75), Passenger(2, 0, 5 if already_on_list else 2, 7, 80),
+              Passenger(3, 15, 5, 6, 70)]
+    def choose(snapshot, request):
+        if request.id == 2:
+            return Assignment(1, 1, 2) if already_on_list else None
+        return Assignment(1, 0, 1)
+    engine = Engine(people, RecordedDispatch(choose), Settings(cars=1, recovery_wait=12))
+    engine.run(17)
+    assert engine.timestamps(1) == (0, 3, 17)
+    assert [(e.time, e.passenger_id) for e in events(engine, "recovery_assigned")] == [(17, 2)]
+    assert engine.snapshot().cars[0].exclusive == 2
+    assert not [e for e in events(engine, "boarding") if e.passenger_id == 3]
+    engine.run(18)
+    if already_on_list:
+        assert engine.timestamps(2) == (0, 18, None)
+    engine.run()
+    assert engine.counts() == (0, 0, 3)

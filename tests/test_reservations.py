@@ -41,6 +41,32 @@ def test_later_overlap_blocks_a_pickup_that_initially_fits():
     assert engine.snapshot().cars[0].route == (Stop(3, (1,)), Stop(5, (), (1,)))
 
 
+def test_measured_load_blocks_a_reservation_with_spare_seats():
+    people = [Passenger(i, 0, 1, 5, 120) for i in range(15)]
+    people.append(Passenger(15, 17.5, 2, 5, 60))
+    def choose(snapshot, request):
+        return Assignment(1, 0, 1) if request.id < 15 else Assignment(1, 1, 2)
+    engine = Engine(people, Script(choose))
+    engine.run(17.5)
+    car = engine.snapshot().cars[0]
+    assert (len(car.onboard), car.load_kg) == (15, 1800)
+    assert engine.snapshot().requests[-1].car_id is None
+    assert not any(e.kind == "rejected" for e in engine.events)
+
+
+def test_boarding_order_uses_registration_age_even_if_reserved_later():
+    people = [Passenger(1, 0, 1, 5, 60), Passenger(2, 0.5, 1, 5, 60),
+              Passenger(3, 1, 1, 5, 60)]
+    def choose(snapshot, request):
+        if request.id == 1 and snapshot.now < 1:
+            return None
+        return Assignment(1, 0, 1)
+    engine = Engine(people, Script(choose))
+    engine.run(6)
+    assert [e.passenger_id for e in engine.events if e.kind == "assigned"] == [2, 1, 3]
+    assert [e.passenger_id for e in engine.events if e.kind == "boarded"] == [1, 2, 3]
+
+
 def test_new_pickup_cannot_divert_a_moving_car():
     people = [Passenger(1, 0, 5, 9, 75), Passenger(2, 4, 3, 7, 75)]
     engine = Engine(people, Script(lambda s, r: Assignment(1, 0, 1)))
