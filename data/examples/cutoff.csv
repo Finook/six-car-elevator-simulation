@@ -1,0 +1,3 @@
+id,arrival_s,origin,destination,mass_kg
+1,0,1,19,75
+2,0,19,1,80

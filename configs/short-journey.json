@@ -1,0 +1,8 @@
+{
+  "scenario_id": "short-journey",
+  "passengers": "../data/examples/short-journey.csv",
+  "settings": {"cars": 6, "floors": 19, "period": "morning"},
+  "arrivals_until_s": 1,
+  "cutoff_s": 120,
+  "traffic": {"source": "hand-calculated example"}
+}

@@ -115,7 +115,8 @@ class Engine:
         onboard = sum(len(car.onboard) for car in self._cars)
         return len(self._active) - onboard, onboard, len(self._completed)
 
-    def _next_time(self):
+    def next_time(self):
+        """Return the next effective timestamp, or None when the calendar is empty."""
         # A served passenger's old deadline must not wake an idle simulation.
         while self._calendar:
             time, priority, actor, _ = self._calendar[0]
@@ -129,7 +130,7 @@ class Engine:
 
     def step(self):
         """Process one timestamp atomically, including one dispatch round."""
-        time = self._next_time()
+        time = self.next_time()
         if time is None:
             return False
         self.now = time
@@ -156,7 +157,7 @@ class Engine:
         """Process all scheduled events up to and including an optional horizon."""
         if until is not None and (not isfinite(until) or until < self.now):
             raise ValueError("until must be finite and at or after the current time")
-        while (time := self._next_time()) is not None and (until is None or time <= until):
+        while (time := self.next_time()) is not None and (until is None or time <= until):
             self.step()
         if until is not None:
             self.now = until

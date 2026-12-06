@@ -1,0 +1,8 @@
+{
+  "scenario_id": "cutoff",
+  "passengers": "../data/examples/cutoff.csv",
+  "settings": {"period": "morning"},
+  "arrivals_until_s": 1,
+  "cutoff_s": 10,
+  "traffic": {"source": "two opposite journeys for cutoff inspection"}
+}
