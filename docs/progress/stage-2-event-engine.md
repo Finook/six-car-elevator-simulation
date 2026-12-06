@@ -21,3 +21,25 @@
 短场景暴露了 D2 与 D3 同时生效时的实现错误。最后一人下客后，如果立即开始普通登梯，已经排队的恢复乘客会错过刚清空的车。对应两项回归测试最初均失败。修正后先锁定名单，再处理恢复，随后开始下一次转移，三个动作仍在同一仿真时刻完成。已列入本站名单的恢复乘客可以直接升级为独占预约，其余情形遵守原名单截止。之前已经开始的转移按原计划完成。
 
 使用固定种子 642 生成 60 人、六车、19 层的小型测试输入。每一事件时刻按登记、登梯、下客日志独立重建乘客集合，并逐车核对实载、在车名单、预约唯一性、先接后送和每站余下人数，直至全部完成。另测运行中途暂停和继续后的完整轨迹，以及满载但仍有空位、较早登记却较晚获派的情况。Windows、Python 3.13.7、pytest 8.2.0 下共 30 项通过。
+
+## 阶段验收与复核
+
+阶段 2 按开题报告表 4-1 的物理模型里程碑验收。主要实现是 [engine.py](../../src/elevator/engine.py)、[model.py](../../src/elevator/model.py) 和 [routes.py](../../src/elevator/routes.py)。参考配置中的人数、重量、门时和速度均沿用阶段 1。[英文实现](../report/04-implementation.md) · [英文验证](../report/05-testing-and-evaluation.md)
+
+| 验收组 | 可重复的检查 | 通过数 |
+| --- | --- | --- |
+| [运动与单程](../../tests/test_motion.py) | 双向运动时间、门停留、上下客时间戳、行程守恒 | 5 |
+| [并发与预约](../../tests/test_reservations.py) | 六车确定性、容量投影、已出发区段、转移顺序、两种锁定点 | 9 |
+| [拒载与恢复](../../tests/test_recovery.py) | 可见信息等价、超载与退出、释放与独占、临界时刻、刚清空的车 | 8 |
+| [物理不变量与输入](../../tests/test_invariants.py) | 混合行程逐时刻重建、暂停继续、非法输入和设备参数 | 8 |
+
+在仓库根目录用以下命令复核。第一条运行完整验收，第二条只重现 1720 kg 实载的成对案例。
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest
+.\.venv\Scripts\python.exe -m pytest -v tests/test_recovery.py -k equal_visible_inputs
+git diff --check stage-1-complete..stage-2-complete
+git rev-parse 'stage-2-complete^{commit}' 'physical-model-verified^{commit}'
+```
+
+阶段 2 使用测试派车器提供指定插入位置。N、F、T 的完整策略、基于可见信息的接送时间评分、待机运动与午间切换留给阶段 3。需求标定、540 次正式运行和策略性能结论留给后续实验。分支为 `stage-2-event-engine`，阶段标签为 `stage-2-complete`，物理模型验收标签为 `physical-model-verified`。下一阶段开始条件与首项手算见[总进度](PROGRESS.md)。

@@ -1,15 +1,13 @@
 # 六轿厢电梯仿真项目进度
 
-更新于 2026 年 12 月 6 日。阶段 2 已从 `stage-1-complete`（`a290ec2`）启动。[阶段 1 验收记录](stage-1-requirements.md) · [阶段 2 工作记录](stage-2-event-engine.md)
+更新于 2026 年 12 月 6 日。阶段 2 事件引擎与物理服务已验收，阶段标签为 `stage-2-complete`，物理模型里程碑为 `physical-model-verified`。[阶段 2 验收记录](stage-2-event-engine.md)
 
 ## 当前断点
 
-- [开题报告原文](../proposal/proposal.md) 已与 Word 核对。六幅编号图及封面图保存在同目录的 `assets/`。
-- [主要风险审查](../proposal/review.md) 记录了开题时的六项风险。2026 年 12 月 6 日，负责人确认了三项服务规则，见[决策日志](DECISIONS.md)。
-- 阶段 0 基线为 `stage-0-complete`，首条提交说明为 `Initialize project repository and proposal baseline`。使用 `git rev-parse 'stage-0-complete^{commit}'` 查看确切提交。
-- [系统模型](../requirements/system-model.md)和[控制器规格](../requirements/controller-contract.md)已纳入 D1 空车预测载重归零、D2 等满 120 s 触发恢复、D3 开始上客时锁定名单。负责人已逐项确认 A，交接时以正式规则为准。
-- [英文方法章节](../report/03-methodology.md)记录了参考系统、信息边界、三项决定及配对实验设计。规则提交为 `44d58f9`，英文方法章节提交为 `ac6f586`。本阶段最后提交为 `Accept stage one requirements and model specification`，可用 `git rev-parse 'stage-1-complete^{commit}'` 获取完整提交号。
-- **当前断点**　拒载与恢复提交 `f1b4f81` 已推送。新增六车 60 人混合行程的逐时刻核对，并修正轿厢刚清空时普通登梯抢先于独占恢复的问题。全部 30 项测试通过。下一步完成英文实现与验证章节、复核链接及发布阶段标签。
+- **等待负责人确认进入阶段 3。** 阶段 2 已完成单车核算、六车并发、按区段预约、实载反馈、拒载与独占恢复。30 项测试通过。最近的代码提交为 `7391cdb`，阶段末提交为 `Accept stage two physical model and record verification evidence`。用 `git rev-parse 'stage-2-complete^{commit}'` 定位发布提交。
+- [阶段 1 规格](../requirements/system-model.md)和[控制器合同](../requirements/controller-contract.md)仍是行为依据。D1–D3 均执行已确认的 A 方案。刚清空的车如何衔接锁定名单和独占恢复，见[决策日志](DECISIONS.md)。
+- [英文实现章节](../report/04-implementation.md)说明时钟、路线和转移。[英文验证章节](../report/05-testing-and-evaluation.md)记录手算、成对重量案例和逐时刻守恒结果。
+- 收到确认后，先检查 `git status -sb`，在干净的 `main` 上同步，建阶段 3 分支。先读 `src/elevator/routes.py`、`model.py` 及控制器合同，用一个有旧预约的可见快照手算插入前后的接送时刻与式 (3-2)，再接入三种策略、待机及午间切换。公共恢复已由引擎执行。楼层集合改变或车数超过上层数时如何划分 T 分区，列在决策日志中，按扩展需求与负责人确定。
 
 ## 阶段状态
 
@@ -17,7 +15,7 @@
 | --- | --- | --- |
 | 0 仓库、资料与交接框架 | 已完成 | 2026-12-06 · `stage-0-complete` |
 | 1 需求与模型规格 | 已完成 | 2026-12-06 · `stage-1-complete` |
-| 2 事件引擎与物理服务 | 进行中 | — |
+| 2 事件引擎与物理服务 | 已完成 | 2026-12-06 · `stage-2-complete` · `physical-model-verified` |
 | 3 调度控制器与恢复 | 未开始 | — |
 | 4 界面、回放、导出与验证 | 未开始 | — |
 | 5 需求标定与基准冻结 | 未开始 | — |

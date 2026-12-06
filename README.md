@@ -2,7 +2,7 @@
 
 This project will simulate six elevator cars serving 19 floors and compare three dispatch policies under morning, evening and lunchtime traffic. The comparison will measure passenger waiting time, journey time and car movement using the same synthetic passenger inputs for all three policies.
 
-Stage 1 is complete. The accepted specification covers the passenger and car states, the information available to all three controllers, and the rules for forecasting load, recovering long waits and admitting passengers at a stop. The planned benchmark uses 180 passenger files and 540 runs.
+Stage 2 delivers the shared event engine and physical service model. The tests exercise six-car operation, route reservations, aggregate weighing, rejected boarding and oldest-first recovery. Scripted assignments isolate these behaviours. Stage 3 will implement the three research controllers.
 
 ## Project materials
 
@@ -10,6 +10,7 @@ Stage 1 is complete. The accepted specification covers the passenger and car sta
 - [Proposal with equations, figures and references (Markdown)](docs/proposal/proposal.md)
 - [Initial risk review (Chinese)](docs/proposal/review.md)
 - [Requirements and system model](docs/requirements/system-model.md), [controller contract](docs/requirements/controller-contract.md) and [methodology chapter](docs/report/03-methodology.md)
+- [Implementation chapter](docs/report/04-implementation.md), [verification chapter](docs/report/05-testing-and-evaluation.md) and [Stage 2 acceptance record](docs/progress/stage-2-event-engine.md)
 - [Project progress](docs/progress/PROGRESS.md) and [decision log](docs/progress/DECISIONS.md)
 - [Contributor handover and project layout](AGENTS.md)
 
@@ -22,4 +23,23 @@ py -3.13 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
-Once the first simulator tests are added, run them with `.\.venv\Scripts\python.exe -m pytest`. The [Stage 1 acceptance record](docs/progress/stage-1-requirements.md) lists the specification checks for this release.
+Run the test suite with `.\.venv\Scripts\python.exe -m pytest`. To reproduce the hand-calculated 1-to-5 journey, run `.\.venv\Scripts\python.exe -m pytest -v tests/test_motion.py`.
+
+## Running a short journey
+
+Run the following Python code from the repository root. The two zero-based insertion positions place the pickup first and the destination second. Times are in simulated seconds.
+
+```python
+from src.elevator.engine import Engine
+from src.elevator.model import Assignment, Passenger, Settings
+
+class SingleTrip:
+    def choose_assignment(self, snapshot, request):
+        return Assignment(car_id=1, pickup=0, dropoff=1)
+
+engine = Engine([Passenger(1, 0, 1, 5, 75)], SingleTrip(), Settings(cars=1))
+engine.run()
+print(engine.timestamps(1))  # Registration, boarding and alighting: (0, 3.0, 17.0)
+```
+
+`step()` advances one timestamp and `run(until=t)` pauses after all events through time `t`. The physical event trace is available in `engine.events`. Dispatchers receive immutable snapshots of current service information.
