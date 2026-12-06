@@ -1,4 +1,4 @@
-"""Shared-clock physical service engine. Stage 3 supplies dispatch policies."""
+"""Shared-clock physical service, recovery and dispatch."""
 
 from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
@@ -7,8 +7,8 @@ from heapq import heappop, heappush
 from itertools import count
 from math import fsum, isfinite
 
-from .model import (Assignment, CarView, Dispatcher, Event, Passenger, Phase, Request,
-                    Settings, Snapshot, State, Stop)
+from .model import (LUNCH_SWITCH, Assignment, AssignmentDispatcher, CarView, Event, Passenger,
+                    Period, Phase, Request, Settings, Snapshot, State, Stop)
 from .routes import feasible_route
 
 
@@ -16,6 +16,7 @@ class Priority(IntEnum):
     PHYSICAL = 0
     ARRIVAL = 1
     DEADLINE = 2
+    CLOCK = 3
 
 
 @dataclass
@@ -50,10 +51,11 @@ class _Car:
 
 
 class Engine:
-    def __init__(self, passengers: Iterable[Passenger], dispatcher: Dispatcher,
+    def __init__(self, passengers: Iterable[Passenger], dispatcher: AssignmentDispatcher,
                  settings: Settings = Settings()):
         self.settings = settings
         self._dispatcher = dispatcher
+        self._choose_standby = getattr(dispatcher, "choose_standby", None)
         self.now = 0.0
         self.events: list[Event] = []
         self._calendar = []
@@ -62,6 +64,10 @@ class Engine:
         self._active: dict[int, _Journey] = {}
         self._completed: dict[int, _Journey] = {}
         self._cars = [_Car(i + 1) for i in range(settings.cars)]
+        if self._choose_standby is not None:
+            self._schedule(0.0, Priority.CLOCK, 0)
+            if settings.period == Period.LUNCH:
+                self._schedule(LUNCH_SWITCH, Priority.CLOCK, 0)
         for p in passengers:
             if type(p.id) is not int or p.id in self._inputs:
                 raise ValueError(f"invalid or duplicate passenger ID: {p.id}")
@@ -81,7 +87,7 @@ class Engine:
         load = None
         if car is not None:
             load = car.trial_kg if car.trial_kg is not None else car.load
-        target = car.route[0].floor if kind == "departed" else None
+        target = car.route[0].floor if kind in ("departed", "standby_selected") else None
         self.events.append(Event(self.now, kind, car.id if car else None,
                                  car.floor if car else None, passenger, load, target))
 
@@ -135,8 +141,11 @@ class Engine:
                 self._active[actor] = _Journey(self._inputs[actor])
                 self._log("registered", passenger=actor)
                 self._schedule(self.now + self.settings.recovery_wait, Priority.DEADLINE, actor)
-            elif actor in self._active and self._active[actor].state == State.WAITING:
-                self._qualify(actor)
+            elif priority == Priority.DEADLINE:
+                if actor in self._active and self._active[actor].state == State.WAITING:
+                    self._qualify(actor)
+            elif self.now == LUNCH_SWITCH:
+                self._log("lunch_switch")
         self._dispatch()
         for car in self._cars:
             if car.phase == Phase.IDLE and car.route:
@@ -171,6 +180,21 @@ class Engine:
                 car.route = route
                 journey.car_id = car.id
                 self._log("assigned", car, request.id)
+        self._standby()
+
+    def _standby(self):
+        if self._choose_standby is None:
+            return
+        idle = [car for car in self._cars if car.phase == Phase.IDLE and not car.route
+                and not car.onboard and car.exclusive is None]
+        if not idle:
+            return
+        snapshot = self.snapshot()
+        for car in idle:
+            target = self._choose_standby(snapshot, snapshot.cars[car.id - 1])
+            if self.settings.serves(target) and target != car.floor:
+                car.route = (Stop(target),)
+                self._log("standby_selected", car)
 
     def _qualify(self, pid):
         journey = self._active[pid]
