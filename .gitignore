@@ -1,0 +1,28 @@
+# Python environments, build products and tool caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+build/
+dist/
+*.egg-info/
+
+# Simulation outputs and local configuration
+/outputs/
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Editor and Office temporary files
+.vscode/
+.idea/
+~$*
+Thumbs.db
+.DS_Store
