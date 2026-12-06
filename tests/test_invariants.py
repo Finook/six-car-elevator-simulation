@@ -3,8 +3,9 @@ from random import Random
 
 import pytest
 
+from src.elevator.controllers import FixedServiceCost, NearestCar, TimeAdaptive
 from src.elevator.engine import Engine
-from src.elevator.model import Assignment, Passenger, Phase, Settings, State
+from src.elevator.model import Assignment, Passenger, Period, Phase, Settings, State
 from src.elevator.routes import feasible_route
 
 
@@ -22,14 +23,15 @@ class FixtureDispatcher:
         return None
 
 
-def test_mixed_six_car_service_conserves_ids_loads_and_commitments():
+@pytest.mark.parametrize("policy", [FixtureDispatcher, NearestCar, FixedServiceCost, TimeAdaptive])
+def test_mixed_six_car_service_conserves_ids_loads_and_commitments(policy):
     rng = Random(642)
     people = []
     for i in range(60):
         origin, destination = rng.sample(range(1, 20), 2)
         people.append(Passenger(i, rng.randrange(20) * 3, origin, destination, rng.randint(40, 120)))
     inputs = {p.id: p for p in people}
-    engine = Engine(people, FixtureDispatcher())
+    engine = Engine(people, policy(), Settings(period=Period.EVENING))
     seen, boarded, done = set(), set(), set()
     cursor = 0
     while engine.step():

@@ -6,6 +6,7 @@ from src.elevator.controllers import FixedServiceCost, NearestCar, TimeAdaptive,
 from src.elevator.engine import Engine
 from src.elevator.model import Assignment, CarView, Passenger, Period, Phase, Request, Settings, Snapshot, State, Stop
 from src.elevator.prediction import RoutePredictor
+from src.elevator.routes import feasible_route, project_loads
 
 
 POLICIES = (NearestCar, FixedServiceCost, TimeAdaptive)
@@ -91,3 +92,20 @@ def test_reference_sectors_and_lower_midpoint(count, bounds):
     snapshot = Snapshot(0, settings, cars, ())
     assert [sector(settings, c.id) for c in cars] == bounds
     assert [TimeAdaptive().choose_standby(snapshot, c) for c in cars] == [(a + b) // 2 for a, b in bounds]
+
+
+@pytest.mark.parametrize("policy", POLICIES)
+def test_d1_allows_twentieth_reservation_at_the_same_future_stop(policy):
+    onboard, waiting = tuple(range(10)), tuple(range(10, 29))
+    car = replace(idle(1, 1), phase=Phase.MOVING, direction=1, remaining=8,
+                  route=(Stop(5, waiting, onboard), Stop(9, (), waiting)),
+                  onboard=onboard, load_kg=1100)
+    requests = [Request(i, 0, 1, 5, State.ONBOARD, 1, False) for i in onboard]
+    requests += [Request(i, 0, 5, 9, State.WAITING, 1, False) for i in waiting]
+    request = Request(29, 5, 5, 9, State.WAITING, None, False)
+    snapshot = Snapshot(5, Settings(cars=1), (car,), (*requests, request))
+    choice = policy().choose_assignment(snapshot, request)
+    assert choice == Assignment(1, 0, 1)
+    route = feasible_route(car, request, choice, snapshot.settings)
+    load = project_loads(car, route, snapshot.settings)[0]
+    assert (load.count, load.kg) == (20, 1500)
