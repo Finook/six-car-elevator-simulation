@@ -9,7 +9,7 @@ from typing import Iterable
 
 from .model import (CarView, Dispatcher, Event, Passenger, Phase, Request,
                     Settings, Snapshot, State, Stop)
-from .routes import insert_request
+from .routes import feasible_route
 
 
 class Priority(IntEnum):
@@ -135,10 +135,11 @@ class Engine:
                 continue
             request = journey.view()
             proposal = self._dispatcher.choose_assignment(self.snapshot(), request)
-            if proposal is None or not 1 <= proposal.car_id <= len(self._cars):
+            if (proposal is None or type(proposal.car_id) is not int
+                    or not 1 <= proposal.car_id <= len(self._cars)):
                 continue
             car = self._cars[proposal.car_id - 1]
-            route = insert_request(self._view(car), request, proposal)
+            route = feasible_route(self._view(car), request, proposal, self.settings)
             if route is not None:
                 car.route = route
                 journey.car_id = car.id

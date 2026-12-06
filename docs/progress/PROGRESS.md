@@ -9,7 +9,7 @@
 - 阶段 0 基线为 `stage-0-complete`，首条提交说明为 `Initialize project repository and proposal baseline`。使用 `git rev-parse 'stage-0-complete^{commit}'` 查看确切提交。
 - [系统模型](../requirements/system-model.md)和[控制器规格](../requirements/controller-contract.md)已纳入 D1 空车预测载重归零、D2 等满 120 s 触发恢复、D3 开始上客时锁定名单。负责人已逐项确认 A，交接时以正式规则为准。
 - [英文方法章节](../report/03-methodology.md)记录了参考系统、信息边界、三项决定及配对实验设计。规则提交为 `44d58f9`，英文方法章节提交为 `ac6f586`。本阶段最后提交为 `Accept stage one requirements and model specification`，可用 `git rev-parse 'stage-1-complete^{commit}'` 获取完整提交号。
-- **当前断点**　阶段 2 分支 `stage-2-event-engine` 已通过单车单程与运动公式的 5 项测试。下一步在 `src/elevator/routes.py` 加入整条路线的容量投影，再检验六车并发、同刻预约和 D3 锁定边界。
+- **当前断点**　单车核算提交 `c9f163f` 已推送；六车并发、D1 载重投影、逐项预约及 D3 锁定边界已通过测试。下一步在 `src/elevator/engine.py` 加入超载退出、预约释放和 D2 截止事件，验证等待年龄及独占接客。
 
 ## 阶段状态
 
