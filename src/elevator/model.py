@@ -6,6 +6,15 @@ from math import isfinite, sqrt
 from typing import Protocol
 
 
+class Period(StrEnum):
+    MORNING = "morning"
+    EVENING = "evening"
+    LUNCH = "lunch"
+
+
+LUNCH_SWITCH = 1800.0
+
+
 @dataclass(frozen=True, slots=True)
 class Settings:
     cars: int = 6
@@ -21,6 +30,9 @@ class Settings:
     max_kg: float = 1800.0
     estimate_kg: float = 75.0
     recovery_wait: float = 120.0
+    period: Period = Period.MORNING
+    ride_weight: float = 0.25
+    sector_penalty: float = 15.0
 
     def __post_init__(self):
         for name in ("cars", "floors", "max_people"):
@@ -38,6 +50,11 @@ class Settings:
             raise ValueError("dwell must be finite and nonnegative")
         if self.estimate_kg > self.max_kg:
             raise ValueError("the car must permit one estimated passenger")
+        Period(self.period)
+        for name in ("ride_weight", "sector_penalty"):
+            value = getattr(self, name)
+            if not isfinite(value) or value < 0:
+                raise ValueError(f"{name} must be finite and nonnegative")
 
     def serves(self, floor: int) -> bool:
         return type(floor) is int and 1 <= floor <= self.floors
@@ -147,8 +164,12 @@ class Assignment:
     dropoff: int
 
 
-class Dispatcher(Protocol):
+class AssignmentDispatcher(Protocol):
     def choose_assignment(self, snapshot: Snapshot, request: Request) -> Assignment | None: ...
+
+
+class Dispatcher(AssignmentDispatcher, Protocol):
+    def choose_standby(self, snapshot: Snapshot, car: CarView) -> int | None: ...
 
 
 @dataclass(frozen=True, slots=True)
