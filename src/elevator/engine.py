@@ -1,0 +1,220 @@
+"""Shared-clock physical service engine. Stage 3 supplies dispatch policies."""
+
+from dataclasses import dataclass, field, replace
+from enum import IntEnum
+from heapq import heappop, heappush
+from itertools import count
+from math import fsum, isfinite
+from typing import Iterable
+
+from .model import (CarView, Dispatcher, Event, Passenger, Phase, Request,
+                    Settings, Snapshot, State, Stop)
+from .routes import insert_request
+
+
+class Priority(IntEnum):
+    PHYSICAL = 0
+    ARRIVAL = 1
+    DEADLINE = 2
+
+
+@dataclass
+class _Journey:
+    passenger: Passenger
+    state: State = State.WAITING
+    car_id: int | None = None
+    boarded: float | None = None
+    completed: float | None = None
+    recovery: bool = False
+
+    def view(self):
+        p = self.passenger
+        return Request(p.id, p.arrival, p.origin, p.destination, self.state, self.car_id, self.recovery)
+
+
+@dataclass
+class _Car:
+    id: int
+    floor: int = 1
+    phase: Phase = Phase.IDLE
+    since: float = 0.0
+    due: float = 0.0
+    earliest_close: float = 0.0
+    route: tuple[Stop, ...] = ()
+    onboard: list[int] = field(default_factory=list)
+    load: float = 0.0
+    locked: bool = False
+    transfer_id: int | None = None
+    exclusive: int | None = None
+
+
+class Engine:
+    def __init__(self, passengers: Iterable[Passenger], dispatcher: Dispatcher,
+                 settings: Settings = Settings()):
+        self.settings = settings
+        self._dispatcher = dispatcher
+        self.now = 0.0
+        self.events: list[Event] = []
+        self._calendar = []
+        self._sequence = count()
+        self._inputs = {}
+        self._journeys: dict[int, _Journey] = {}
+        self._cars = [_Car(i + 1) for i in range(settings.cars)]
+        for p in passengers:
+            if type(p.id) is not int or p.id in self._inputs:
+                raise ValueError(f"invalid or duplicate passenger ID: {p.id}")
+            if not isfinite(p.arrival) or p.arrival < 0:
+                raise ValueError(f"invalid arrival for passenger {p.id}")
+            if not settings.serves(p.origin) or not settings.serves(p.destination) or p.origin == p.destination:
+                raise ValueError(f"invalid journey floors for passenger {p.id}")
+            if not isfinite(p.mass) or not 0 < p.mass <= settings.max_kg:
+                raise ValueError(f"passenger {p.id} must fit an empty car")
+            self._inputs[p.id] = p
+            self._schedule(p.arrival, Priority.ARRIVAL, p.id)
+
+    def _schedule(self, time, priority, actor):
+        heappush(self._calendar, (time, priority, actor, next(self._sequence)))
+
+    def _log(self, kind, car=None, passenger=None):
+        self.events.append(Event(self.now, kind, car.id if car else None,
+                                 car.floor if car else None, passenger, car.load if car else None))
+
+    def _view(self, car):
+        position = float(car.floor)
+        direction = 0
+        if car.phase == Phase.MOVING:
+            target = car.route[0].floor
+            direction = 1 if target > car.floor else -1
+            position = self.settings.position(car.floor, target, self.now - car.since)
+        return CarView(car.id, position, direction, car.phase, max(0.0, car.due - self.now),
+                       car.route, tuple(car.onboard), car.load, car.locked,
+                       max(0.0, car.earliest_close - self.now), car.exclusive)
+
+    def snapshot(self):
+        return Snapshot(self.now, self.settings, tuple(self._view(c) for c in self._cars),
+                        tuple(j.view() for j in self._journeys.values() if j.state != State.COMPLETED))
+
+    def timestamps(self, passenger_id):
+        journey = self._journeys[passenger_id]
+        return journey.passenger.arrival, journey.boarded, journey.completed
+
+    def counts(self):
+        """Registered passengers in waiting, onboard and completed order."""
+        return tuple(sum(j.state == state for j in self._journeys.values()) for state in State)
+
+    def step(self):
+        """Process one timestamp atomically, including one dispatch round."""
+        if not self._calendar:
+            return False
+        self.now = self._calendar[0][0]
+        while self._calendar and self._calendar[0][0] == self.now:
+            _, priority, actor, _ = heappop(self._calendar)
+            if priority == Priority.PHYSICAL:
+                self._finish(self._cars[actor - 1])
+            elif priority == Priority.ARRIVAL:
+                self._journeys[actor] = _Journey(self._inputs[actor])
+                self._log("registered", passenger=actor)
+        self._dispatch()
+        for car in self._cars:
+            if car.phase == Phase.IDLE and car.route:
+                self._start_stop(car)
+        return True
+
+    def run(self, until=None):
+        """Process all scheduled events up to and including an optional horizon."""
+        if until is not None and (not isfinite(until) or until < self.now):
+            raise ValueError("until must be finite and at or after the current time")
+        while self._calendar and (until is None or self._calendar[0][0] <= until):
+            self.step()
+        if until is not None:
+            self.now = until
+
+    def _dispatch(self):
+        for journey in self._journeys.values():
+            if journey.state != State.WAITING or journey.car_id is not None:
+                continue
+            request = journey.view()
+            proposal = self._dispatcher.choose_assignment(self.snapshot(), request)
+            if proposal is None or not 1 <= proposal.car_id <= len(self._cars):
+                continue
+            car = self._cars[proposal.car_id - 1]
+            route = insert_request(self._view(car), request, proposal)
+            if route is not None:
+                car.route = route
+                journey.car_id = car.id
+                self._log("assigned", car, request.id)
+
+    def _begin(self, car, phase, duration, event, passenger=None):
+        car.phase = phase
+        car.since = self.now
+        car.due = self.now + duration
+        car.transfer_id = passenger
+        self._log(event, car, passenger)
+        self._schedule(car.due, Priority.PHYSICAL, car.id)
+
+    def _start_stop(self, car):
+        target = car.route[0].floor
+        if target != car.floor:
+            self._begin(car, Phase.MOVING, self.settings.travel_time(car.floor, target), "departed")
+        else:
+            self._begin(car, Phase.OPENING, self.settings.opening, "opening")
+
+    def _finish(self, car):
+        match car.phase:
+            case Phase.MOVING:
+                car.floor = car.route[0].floor
+                self._log("arrived", car)
+                self._begin(car, Phase.OPENING, self.settings.opening, "opening")
+            case Phase.OPENING:
+                self._log("opened", car)
+                car.earliest_close = self.now + self.settings.dwell
+                self._alight_or_lock(car)
+            case Phase.ALIGHTING:
+                pid = car.transfer_id
+                journey = self._journeys[pid]
+                car.onboard.remove(pid)
+                self._weigh(car)
+                journey.state, journey.completed = State.COMPLETED, self.now
+                head = car.route[0]
+                car.route = (replace(head, dropoffs=tuple(i for i in head.dropoffs if i != pid)), *car.route[1:])
+                self._log("completed", car, pid)
+                self._alight_or_lock(car)
+            case Phase.BOARDING:
+                pid = car.transfer_id
+                car.onboard.append(pid)
+                self._weigh(car)
+                journey = self._journeys[pid]
+                journey.state, journey.boarded = State.ONBOARD, self.now
+                head = car.route[0]
+                car.route = (replace(head, pickups=head.pickups[1:]), *car.route[1:])
+                self._log("boarded", car, pid)
+                self._board_or_dwell(car)
+            case Phase.DWELL:
+                self._begin(car, Phase.CLOSING, self.settings.closing, "closing")
+            case Phase.CLOSING:
+                self._log("closed", car)
+                car.route = car.route[1:]
+                car.phase, car.locked = Phase.IDLE, False
+
+    def _weigh(self, car):
+        car.load = fsum(self._inputs[i].mass for i in car.onboard)
+
+    def _alight_or_lock(self, car):
+        head = car.route[0]
+        if head.dropoffs:
+            self._begin(car, Phase.ALIGHTING, self.settings.transfer, "alighting", min(head.dropoffs))
+            return
+        car.locked = True
+        ordered = sorted(head.pickups, key=lambda i: (self._inputs[i].arrival, i))
+        car.route = (replace(head, pickups=tuple(ordered)), *car.route[1:])
+        self._log("boarding_list_locked", car)
+        self._board_or_dwell(car)
+
+    def _board_or_dwell(self, car):
+        head = car.route[0]
+        if head.pickups:
+            self._begin(car, Phase.BOARDING, self.settings.transfer, "boarding", head.pickups[0])
+        elif car.earliest_close > self.now:
+            self._begin(car, Phase.DWELL, car.earliest_close - self.now, "dwelling")
+        else:
+            self._begin(car, Phase.CLOSING, self.settings.closing, "closing")

@@ -1,0 +1,154 @@
+"""Physical parameters and immutable values exchanged with dispatchers."""
+
+from dataclasses import dataclass
+from enum import StrEnum
+from math import isfinite, sqrt
+from typing import Protocol
+
+
+@dataclass(frozen=True, slots=True)
+class Settings:
+    cars: int = 6
+    floors: int = 19
+    floor_height: float = 4.0
+    speed: float = 4.0
+    acceleration: float = 1.0
+    opening: float = 2.0
+    closing: float = 2.0
+    dwell: float = 2.0
+    transfer: float = 1.0
+    max_people: int = 24
+    max_kg: float = 1800.0
+    estimate_kg: float = 75.0
+    recovery_wait: float = 120.0
+
+    def __post_init__(self):
+        for name in ("cars", "floors", "max_people"):
+            value = getattr(self, name)
+            if type(value) is not int or value < 1:
+                raise ValueError(f"{name} must be a positive integer")
+        if self.floors < 2:
+            raise ValueError("at least two floors are required")
+        for name in ("floor_height", "speed", "acceleration", "opening", "closing",
+                     "transfer", "max_kg", "estimate_kg", "recovery_wait"):
+            value = getattr(self, name)
+            if not isfinite(value) or value <= 0:
+                raise ValueError(f"{name} must be finite and positive")
+        if not isfinite(self.dwell) or self.dwell < 0:
+            raise ValueError("dwell must be finite and nonnegative")
+        if self.estimate_kg > self.max_kg:
+            raise ValueError("the car must permit one estimated passenger")
+
+    def serves(self, floor: int) -> bool:
+        return type(floor) is int and 1 <= floor <= self.floors
+
+    def travel_time(self, start: int, target: int) -> float:
+        distance = abs(target - start) * self.floor_height
+        if distance < self.speed ** 2 / self.acceleration:
+            return 2 * sqrt(distance / self.acceleration)
+        return distance / self.speed + self.speed / self.acceleration
+
+    def position(self, start: int, target: int, elapsed: float) -> float:
+        """Return the continuous floor coordinate during a rest-to-rest segment."""
+        duration = self.travel_time(start, target)
+        elapsed = min(max(0.0, elapsed), duration)
+        ramp = min(duration / 2, self.speed / self.acceleration)
+        if elapsed <= ramp:
+            metres = self.acceleration * elapsed ** 2 / 2
+        elif elapsed >= duration - ramp:
+            remaining = self.acceleration * (duration - elapsed) ** 2 / 2
+            metres = abs(target - start) * self.floor_height - remaining
+        else:
+            metres = self.speed * (elapsed - ramp / 2)
+        direction = 1 if target >= start else -1
+        return start + direction * metres / self.floor_height
+
+
+@dataclass(frozen=True, slots=True)
+class Passenger:
+    """Private scenario input. Only registered Request values reach dispatch."""
+
+    id: int
+    arrival: float
+    origin: int
+    destination: int
+    mass: float
+
+
+class State(StrEnum):
+    WAITING = "waiting"
+    ONBOARD = "onboard"
+    COMPLETED = "completed"
+
+
+class Phase(StrEnum):
+    IDLE = "idle"
+    MOVING = "moving"
+    OPENING = "opening"
+    ALIGHTING = "alighting"
+    BOARDING = "boarding"
+    EXITING = "rejected entrant exiting"
+    DWELL = "open dwell"
+    CLOSING = "closing"
+
+
+@dataclass(frozen=True, slots=True)
+class Request:
+    id: int
+    arrival: float
+    origin: int
+    destination: int
+    state: State
+    car_id: int | None
+    recovery: bool
+
+
+@dataclass(frozen=True, slots=True)
+class Stop:
+    floor: int
+    pickups: tuple[int, ...] = ()
+    dropoffs: tuple[int, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class CarView:
+    id: int
+    position: float
+    direction: int
+    phase: Phase
+    remaining: float
+    route: tuple[Stop, ...]
+    onboard: tuple[int, ...]
+    load_kg: float
+    boarding_locked: bool
+    dwell_remaining: float
+    exclusive: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class Snapshot:
+    now: float
+    settings: Settings
+    cars: tuple[CarView, ...]
+    requests: tuple[Request, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class Assignment:
+    car_id: int
+    pickup: int
+    dropoff: int
+
+
+class Dispatcher(Protocol):
+    def choose_assignment(self, snapshot: Snapshot, request: Request) -> Assignment | None: ...
+
+
+@dataclass(frozen=True, slots=True)
+class Event:
+    time: float
+    kind: str
+    car_id: int | None = None
+    floor: int | None = None
+    passenger_id: int | None = None
+    load_kg: float | None = None
