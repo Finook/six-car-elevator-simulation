@@ -1,10 +1,10 @@
 # 六轿厢电梯仿真项目进度
 
-更新于 2026 年 12 月 6 日。阶段 3 已获负责人确认，当前在 `stage-3-controllers` 分支。[阶段 3 工作记录](stage-3-controllers.md)
+更新于 2026 年 12 月 6 日。阶段 3 进行中，当前在 `stage-3-controllers`。[阶段 3 工作记录](stage-3-controllers.md)
 
 ## 当前断点
 
-阶段 2 发布基线为 `e4df9e2`，标签为 `stage-2-complete` 和 `physical-model-verified`，30 项基线测试通过。已完成有旧预约的独立手算。下一步在 `src/elevator/` 实现共享时间预测器，先复核 15 s 代价及部分物理动作，再开发三种策略和待机。D1–D3 按已确认规则执行，分区扩展见[决策日志](DECISIONS.md)。
+阶段 2 基线 `e4df9e2`。共享时间预测器已通过含既有预约的手算、部分动作与引擎轨迹交叉校验，全套 36 项通过。下一步基于 `routes.feasible_route` 和 `prediction.RoutePredictor` 枚举可行插入，验证 N/F/T 选择、同刻并列及 48 对 40+15 s 的反转，再接入待机与午间切换。楼层扩展见[决策日志](DECISIONS.md)。
 
 ## 阶段状态
 
