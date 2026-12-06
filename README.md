@@ -2,7 +2,7 @@
 
 This project will simulate six elevator cars serving 19 floors and compare three dispatch policies under morning, evening and lunchtime traffic. The comparison will measure passenger waiting time, journey time and car movement using the same synthetic passenger inputs for all three policies.
 
-Stage 2 delivers the shared event engine and physical service model. The tests exercise six-car operation, route reservations, aggregate weighing, rejected boarding and oldest-first recovery. Scripted assignments isolate these behaviours. Stage 3 will implement the three research controllers.
+Stage 3 delivers nearest-car (N), fixed service-cost (F) and time-adaptive (T) dispatch on the same event engine. All three use the same route reservations, transfer timing, aggregate weighing and exclusive recovery. The controller tests cover the sector penalty, standby movement and the 1800 s lunch transition.
 
 ## Project materials
 
@@ -11,6 +11,7 @@ Stage 2 delivers the shared event engine and physical service model. The tests e
 - [Initial risk review (Chinese)](docs/proposal/review.md)
 - [Requirements and system model](docs/requirements/system-model.md), [controller contract](docs/requirements/controller-contract.md) and [methodology chapter](docs/report/03-methodology.md)
 - [Implementation chapter](docs/report/04-implementation.md), [verification chapter](docs/report/05-testing-and-evaluation.md) and [Stage 2 acceptance record](docs/progress/stage-2-event-engine.md)
+- [Stage 3 hand calculation, dispatch examples and acceptance record](docs/progress/stage-3-controllers.md)
 - [Project progress](docs/progress/PROGRESS.md) and [decision log](docs/progress/DECISIONS.md)
 - [Contributor handover and project layout](AGENTS.md)
 
@@ -27,19 +28,20 @@ Run the test suite with `.\.venv\Scripts\python.exe -m pytest`. To reproduce the
 
 ## Running a short journey
 
-Run the following Python code from the repository root. The two zero-based insertion positions place the pickup first and the destination second. Times are in simulated seconds.
+Run the following Python code from the repository root. Each policy receives the same passenger input. Times are in simulated seconds.
 
 ```python
+from src.elevator.controllers import FixedServiceCost, NearestCar, TimeAdaptive
 from src.elevator.engine import Engine
-from src.elevator.model import Assignment, Passenger, Settings
+from src.elevator.model import Passenger, Period, Settings
 
-class SingleTrip:
-    def choose_assignment(self, snapshot, request):
-        return Assignment(car_id=1, pickup=0, dropoff=1)
-
-engine = Engine([Passenger(1, 0, 1, 5, 75)], SingleTrip(), Settings(cars=1))
-engine.run()
-print(engine.timestamps(1))  # Registration, boarding and alighting: (0, 3.0, 17.0)
+for policy in (NearestCar(), FixedServiceCost(), TimeAdaptive()):
+    engine = Engine([Passenger(1, 0, 1, 5, 75)], policy, Settings(period=Period.MORNING))
+    engine.run()
+    assignment = next(e for e in engine.events if e.kind == "assigned")
+    print(type(policy).__name__, assignment.car_id, engine.timestamps(1))
 ```
 
-`step()` advances one timestamp and `run(until=t)` pauses after all events through time `t`. The physical event trace is available in `engine.events`. Dispatchers receive immutable snapshots of current service information.
+N and F select car 1. Morning T selects car 2, whose sector includes floor 5. Each journey has timestamps `(0, 3.0, 17.0)`. Select `Period.EVENING` or `Period.LUNCH` for the other periods. The reference sector formula uses floors 1–19.
+
+`step()` advances one timestamp and `run(until=t)` pauses after all events through time `t`. Calling `run()` drains the event calendar, including scheduled standby actions. Passenger completion times come from `timestamps()`. The event trace is available in `engine.events`.

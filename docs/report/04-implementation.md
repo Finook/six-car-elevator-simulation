@@ -16,4 +16,12 @@ The last alighting completion fixes the boarding list. At a stop with no alighte
 
 ## 4.3 Interface to dispatch
 
-The engine gives the dispatcher immutable values for active registrations, car positions, current physical phases, remaining phase times, service commitments and measured onboard totals. It keeps the input records and the future calendar private. Scripted dispatchers exercise this interface in the physical model tests. The nearest-car, fixed-cost and traffic-adaptive policies will use the same assignment validation and recovery rules. [Controller contract](../requirements/controller-contract.md)
+The engine gives the dispatcher immutable values for active registrations, car positions, current physical phases, remaining phase times, service commitments and measured onboard totals. It keeps the input records and the future calendar private. All three policies use the same insertion check as the engine. For each available car, the evaluator forecasts the existing route once, tries each legal pair of insertion positions and forecasts transfer times on the feasible routes. A transfer already in progress contributes its remaining duration. Adding a pickup at a locked landing requires another visit, including the time to finish the current stop and reopen the doors. [Controller contract](../requirements/controller-contract.md)
+
+The evaluator retains the lowest-cost insertion for each car. Equal costs within a car favour earlier boarding, then earlier pickup and drop-off positions. N compares the cars by current distance to the origin, predicted boarding time and car ID. F compares their service costs. T applies the sector penalty before making the same comparison. Equal scores across cars favour the lower car ID.
+
+## 4.4 Standby and the lunch transition
+
+After recovery and ordinary assignments, the engine asks each remaining idle car for a standby floor. N and F stay at the last landing. T sends idle cars to the entrance during the morning period and to sector centres during the evening period. In the six-car configuration the centres are floors 3, 6, 9, 12, 15 and 18. An empty car travelling to its centre can accept calls. A pickup at the target uses that arrival, while a pickup elsewhere follows the committed segment. An empty target requires no door cycle.
+
+At the start of lunch the centres are active. A clock event at 1800 s changes the standby destination to floor 1 even between passenger events. Registrations at the boundary receive service priority over new standby trips. The engine retains existing service reservations and the target of every car already in motion.
