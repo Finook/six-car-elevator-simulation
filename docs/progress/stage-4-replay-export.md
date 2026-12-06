@@ -13,3 +13,6 @@
 ## 批处理与文件核对
 
 `python -m src.elevator.batch configs/short-journey.json configs/cutoff.json --output outputs/stage-4/batch-check --resume` 导出了 3 份全员完成、3 份截止记录。每个目录含规范化配置、原字节乘客输入、摘要、车辆与乘客表、服务终点快照、完整事件流和文件校验清单。校验复跑逐一比对版本、源码、配置、输入、策略、终止状态与文件摘要；损坏的输出保留，新运行另存。106 项通过。
+## 桌面回放与导出
+
+从 `python -m src.elevator.gui --policy T --output outputs/stage-4/window-check` 打开 Windows 窗口，点击“执行”。3.48 s 画面上 2 号车为 1 人、75 kg；在 6.21 s 暂停，窗口显示该车门闭上行。在暂停位置点击“导出本次运行”，再从 1 倍改至 16 倍并继续，最后停在 28 s，六车均在 1 层。复读导出的 23 条事件与乘客表，得到 0/3/17 s，摘要中服务距离 16 m、含返回的距离 32 m。独立 Tk 测试操作真实控件和 spawn 工作进程，核对暂停、重播、单步、批量运行、错误后重新选择场景和截止导出。全套 115 项通过。
