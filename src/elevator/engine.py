@@ -7,7 +7,7 @@ from itertools import count
 from math import fsum, isfinite
 from typing import Iterable
 
-from .model import (CarView, Dispatcher, Event, Passenger, Phase, Request,
+from .model import (Assignment, CarView, Dispatcher, Event, Passenger, Phase, Request,
                     Settings, Snapshot, State, Stop)
 from .routes import feasible_route
 
@@ -75,9 +75,10 @@ class Engine:
     def _schedule(self, time, priority, actor):
         heappush(self._calendar, (time, priority, actor, next(self._sequence)))
 
-    def _log(self, kind, car=None, passenger=None):
+    def _log(self, kind, car=None, passenger=None, *, trial_kg=None):
+        load = trial_kg if trial_kg is not None else (car.load if car else None)
         self.events.append(Event(self.now, kind, car.id if car else None,
-                                 car.floor if car else None, passenger, car.load if car else None))
+                                 car.floor if car else None, passenger, load))
 
     def _view(self, car):
         position = float(car.floor)
@@ -102,11 +103,24 @@ class Engine:
         """Registered passengers in waiting, onboard and completed order."""
         return tuple(sum(j.state == state for j in self._journeys.values()) for state in State)
 
+    def _next_time(self):
+        # A served passenger's old deadline must not wake an idle simulation.
+        while self._calendar:
+            time, priority, actor, _ = self._calendar[0]
+            if priority != Priority.DEADLINE:
+                return time
+            journey = self._journeys[actor]
+            if journey.state == State.WAITING and not journey.recovery:
+                return time
+            heappop(self._calendar)
+        return None
+
     def step(self):
         """Process one timestamp atomically, including one dispatch round."""
-        if not self._calendar:
+        time = self._next_time()
+        if time is None:
             return False
-        self.now = self._calendar[0][0]
+        self.now = time
         while self._calendar and self._calendar[0][0] == self.now:
             _, priority, actor, _ = heappop(self._calendar)
             if priority == Priority.PHYSICAL:
@@ -114,6 +128,9 @@ class Engine:
             elif priority == Priority.ARRIVAL:
                 self._journeys[actor] = _Journey(self._inputs[actor])
                 self._log("registered", passenger=actor)
+                self._schedule(self.now + self.settings.recovery_wait, Priority.DEADLINE, actor)
+            elif self._journeys[actor].state == State.WAITING:
+                self._qualify(actor)
         self._dispatch()
         for car in self._cars:
             if car.phase == Phase.IDLE and car.route:
@@ -124,14 +141,15 @@ class Engine:
         """Process all scheduled events up to and including an optional horizon."""
         if until is not None and (not isfinite(until) or until < self.now):
             raise ValueError("until must be finite and at or after the current time")
-        while self._calendar and (until is None or self._calendar[0][0] <= until):
+        while (time := self._next_time()) is not None and (until is None or time <= until):
             self.step()
         if until is not None:
             self.now = until
 
     def _dispatch(self):
+        self._recover()
         for journey in self._journeys.values():
-            if journey.state != State.WAITING or journey.car_id is not None:
+            if journey.state != State.WAITING or journey.car_id is not None or journey.recovery:
                 continue
             request = journey.view()
             proposal = self._dispatcher.choose_assignment(self.snapshot(), request)
@@ -144,6 +162,53 @@ class Engine:
                 car.route = route
                 journey.car_id = car.id
                 self._log("assigned", car, request.id)
+
+    def _qualify(self, pid):
+        journey = self._journeys[pid]
+        if not journey.recovery:
+            journey.recovery = True
+            self._log("recovery_eligible", passenger=pid)
+
+    def _release(self, car, ids):
+        """Remove both halves of each unused reservation, retaining the active stop."""
+        if not ids:
+            return
+        retained = []
+        for index, stop in enumerate(car.route):
+            pickups = tuple(i for i in stop.pickups if i not in ids)
+            dropoffs = tuple(i for i in stop.dropoffs if i not in ids)
+            if pickups or dropoffs or (index == 0 and car.phase != Phase.IDLE):
+                retained.append(Stop(stop.floor, pickups, dropoffs))
+        car.route = tuple(retained)
+        for pid in sorted(ids):
+            self._journeys[pid].car_id = None
+            if car.exclusive == pid:
+                car.exclusive = None
+            self._log("released", car, pid)
+
+    def _recover(self):
+        protected = {pid for car in self._cars for pid in (car.transfer_id, car.exclusive)
+                     if pid is not None}
+        # Registration order is chronological, then numeric ID for simultaneous arrivals.
+        waiting = [j for j in self._journeys.values()
+                   if j.state == State.WAITING and j.recovery and j.passenger.id not in protected]
+        available = [c for c in self._cars if not c.onboard and c.exclusive is None
+                     and c.phase not in (Phase.BOARDING, Phase.EXITING)]
+        for journey, car in zip(waiting, available):
+            pid = journey.passenger.id
+            if journey.car_id is not None:
+                self._release(self._cars[journey.car_id - 1], {pid})
+            self._release(car, {i for stop in car.route for i in stop.pickups})
+            # A moving car retains its target, even if its former pickup was released.
+            pickup = len(car.route)
+            if car.route and not car.locked and car.route[0].floor == journey.passenger.origin:
+                pickup = 0
+            proposal = Assignment(car.id, pickup, pickup + 1)
+            route = feasible_route(self._view(car), journey.view(), proposal, self.settings)
+            if route is None:
+                raise RuntimeError("exclusive empty-car reservation failed")
+            car.route, car.exclusive, journey.car_id = route, pid, car.id
+            self._log("recovery_assigned", car, pid)
 
     def _begin(self, car, phase, duration, event, passenger=None):
         car.phase = phase
@@ -165,7 +230,11 @@ class Engine:
             case Phase.MOVING:
                 car.floor = car.route[0].floor
                 self._log("arrived", car)
-                self._begin(car, Phase.OPENING, self.settings.opening, "opening")
+                if car.route[0].pickups or car.route[0].dropoffs:
+                    self._begin(car, Phase.OPENING, self.settings.opening, "opening")
+                else:
+                    car.route = car.route[1:]
+                    car.phase = Phase.IDLE
             case Phase.OPENING:
                 self._log("opened", car)
                 car.earliest_close = self.now + self.settings.dwell
@@ -181,14 +250,9 @@ class Engine:
                 self._log("completed", car, pid)
                 self._alight_or_lock(car)
             case Phase.BOARDING:
-                pid = car.transfer_id
-                car.onboard.append(pid)
-                self._weigh(car)
-                journey = self._journeys[pid]
-                journey.state, journey.boarded = State.ONBOARD, self.now
-                head = car.route[0]
-                car.route = (replace(head, pickups=head.pickups[1:]), *car.route[1:])
-                self._log("boarded", car, pid)
+                self._finish_boarding(car)
+            case Phase.EXITING:
+                self._log("rejected_exit_complete", car, car.transfer_id)
                 self._board_or_dwell(car)
             case Phase.DWELL:
                 self._begin(car, Phase.CLOSING, self.settings.closing, "closing")
@@ -199,6 +263,26 @@ class Engine:
 
     def _weigh(self, car):
         car.load = fsum(self._inputs[i].mass for i in car.onboard)
+
+    def _finish_boarding(self, car):
+        pid = car.transfer_id
+        trial_kg = fsum(self._inputs[i].mass for i in (*car.onboard, pid))
+        head = car.route[0]
+        if trial_kg > self.settings.max_kg or len(car.onboard) >= self.settings.max_people:
+            self._log("rejected", car, pid, trial_kg=trial_kg)
+            self._qualify(pid)
+            self._release(car, set(head.pickups))
+            self._begin(car, Phase.EXITING, self.settings.transfer, "rejected_exiting", pid)
+            return
+        car.onboard.append(pid)
+        car.load = trial_kg
+        journey = self._journeys[pid]
+        journey.state, journey.boarded, journey.recovery = State.ONBOARD, self.now, False
+        if car.exclusive == pid:
+            car.exclusive = None
+        car.route = (replace(head, pickups=head.pickups[1:]), *car.route[1:])
+        self._log("boarded", car, pid)
+        self._board_or_dwell(car)
 
     def _alight_or_lock(self, car):
         head = car.route[0]
