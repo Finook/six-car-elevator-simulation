@@ -2,7 +2,7 @@
 
 This project will simulate six elevator cars serving 19 floors and compare three dispatch policies under morning, evening and lunchtime traffic. The comparison will measure passenger waiting time, journey time and car movement using the same synthetic passenger inputs for all three policies.
 
-Stage 3 delivers nearest-car (N), fixed service-cost (F) and time-adaptive (T) dispatch on the same event engine. All three use the same route reservations, transfer timing, aggregate weighing and exclusive recovery. The controller tests cover the sector penalty, standby movement and the 1800 s lunch transition.
+The desktop application and command-line runner replay and export nearest-car (N), fixed service-cost (F) and time-adaptive (T) runs on the same event engine. Each policy uses the same route reservations, transfer timing, aggregate weighing and exclusive recovery.
 
 ## Project materials
 
@@ -12,6 +12,7 @@ Stage 3 delivers nearest-car (N), fixed service-cost (F) and time-adaptive (T) d
 - [Requirements and system model](docs/requirements/system-model.md), [controller contract](docs/requirements/controller-contract.md) and [methodology chapter](docs/report/03-methodology.md)
 - [Implementation chapter](docs/report/04-implementation.md), [verification chapter](docs/report/05-testing-and-evaluation.md) and [Stage 2 acceptance record](docs/progress/stage-2-event-engine.md)
 - [Stage 3 hand calculation, dispatch examples and acceptance record](docs/progress/stage-3-controllers.md)
+- [Stage 4 desktop, replay and export acceptance record (Chinese)](docs/progress/stage-4-replay-export.md)
 - [Project progress](docs/progress/PROGRESS.md) and [decision log](docs/progress/DECISIONS.md)
 - [Contributor handover and project layout](AGENTS.md)
 
@@ -25,6 +26,41 @@ py -3.13 -m venv .venv
 ```
 
 Run the test suite with `.\.venv\Scripts\python.exe -m pytest`. To reproduce the hand-calculated 1-to-5 journey, run `.\.venv\Scripts\python.exe -m pytest -v tests/test_motion.py`.
+
+## Desktop replay
+
+Launch the application from the repository root.
+
+```powershell
+.\.venv\Scripts\python.exe -m src.elevator.gui --policy T
+```
+
+Click **执行** to run the selected JSON and policy. The default input has one passenger travelling from floor 1 to floor 5. The worker computes the run and the window starts playback. **暂停 / 继续** controls the presentation clock, **重播** returns to the start, **下一时刻** processes all recorded events at the next instant and **服务终点** selects the exact service endpoint. Drag the time slider to inspect a door or motion phase. The speed selector supports 0.5× to 64×. The table gives continuous floor, direction, door or service phase, confirmed occupants and current scale reading.
+
+Use **选择场景…** to open `configs/cutoff.json` for the ten-second two-passenger cutoff or `configs/six-car-morning.json` with T for six simultaneous departures. **导出本次运行** writes the entire computed run even while playback is paused. **批量运行 N / F / T** exports all three policies and opens the selected policy for replay. The status line gives the output location. Set a different destination with `--output DIRECTORY`.
+
+## Scenario files and batch export
+
+Copy an example JSON to change a scenario. Its `passengers` path is relative to the JSON file. The UTF-8 CSV header is `id,arrival_s,origin,destination,mass_kg`. Arrival times satisfy `0 <= arrival_s < arrivals_until_s <= cutoff_s`. IDs must be unique, origin and destination distinct and served, and each passenger must fit in an empty car.
+
+The `settings` object accepts the [model fields](src/elevator/model.py), including car and floor counts, floor height, motion limits, door timings, capacity and period (`morning`, `evening`, `lunch`). Missing fields take the model defaults. T uses the confirmed 19-floor sector formula for up to 18 cars. The `traffic` object carries input provenance, such as a generator seed, rate and profile proportions when available. The examples use hand-specified requests. Formal benchmark inputs will be generated after calibration.
+
+```powershell
+.\.venv\Scripts\python.exe -m src.elevator.batch configs/short-journey.json configs/cutoff.json --policies N F T --output outputs/demo --resume
+```
+
+Each new run gets a separate directory. With `--resume`, both completed and cutoff records are reusable when their policy, version, effective configuration, input, terminal status and file checksums match. A changed or incomplete record produces a new directory. An exported `scenario.json` can be opened directly in the GUI or batch runner.
+
+| Export | Contents |
+| --- | --- |
+| `scenario.json`, `input.csv` | Effective settings and time windows, original input bytes and traffic provenance |
+| `summary.csv` | Status, cohort counts, service metrics, decision timing in ns, service endpoint, last observed standby arrival, trace endpoint and calendar exhaustion |
+| `passengers.csv`, `cars.csv` | Registration, boarding and alighting times, plus each car's distance, empty distance, occupied seconds and service stops |
+| `service-state.json` | Car positions, physical phases, routes, reservations and active passengers at the service endpoint. Each car has confirmed load and physical scale reading |
+| `events.jsonl` | Chronological engine trace, one event per line. The first `service_event_count` lines cover the service window |
+| `manifest.json` | Git commit, simulation source SHA-256, configuration and passenger-input SHA-256, terminal status and checksums for all data files |
+
+Service metrics cover time zero to the last passenger's alighting completion or the inclusive absolute cutoff. Missing timestamps and unavailable full-cohort means have empty CSV cells. With everyone boarded, wait measures are available even if a journey is unfinished. Use `status` when selecting completed runs. The trace also shows subsequent door and empty standby actions through calendar exhaustion or the cutoff. The two `trace_*distance_m` fields include that tail. See the [measurement definitions](docs/report/04-implementation.md#46-service-measures-and-export).
 
 ## Running a short journey
 

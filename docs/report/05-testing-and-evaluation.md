@@ -43,3 +43,23 @@ At 1797 s in the lunch test, car 6 left floor 18 to collect a passenger at floor
 For each policy, changing an entrant's hidden mass from 60 kg to 90 kg preserved every assignment before weighing. In the test car with a 150 kg limit and an 80 kg occupant, the heavier entrant was rejected at 4 s and finished exiting at 5 s. At 18 s the occupant finished alighting, making the car available for exclusive recovery. In a further test, exchanging the masses of two occupants with different destinations preserved the score and assignment at the same measured total of 150 kg. Adding a future registration also preserved both.
 
 The same 60-passenger input completed under N, F and T. At every timestamp, passenger identities, outstanding reservations, drop-off commitments and measured loads agreed with the physical events. The full suite passed 80 cases. These checks verify the mechanisms used in the planned paired traffic experiments. [Stage 3 cases and reproduction commands](../progress/stage-3-controllers.md)
+
+## 5.6 Replay equivalence and cutoff verification
+
+In the morning 1-to-5 journey, the T worker recorded boarding at 3 s and alighting at 17 s. After the final door cycle, car 2 travelled another 16 m empty and returned to the entrance at 28 s. A desktop export taken while playback was paused at 6.21 s contained all 23 events. Playback at 16× reached the same final position. Separate desktop runs with different speed settings reproduced the batch runner's event file, passenger timestamps, car metrics and endpoint snapshot byte for byte. The summary comparison covered each service measure and the number of decision calls. Elapsed decision time was measured separately for each execution.
+
+Figure 5-1 shows two simultaneous registrations at opposite ends of the building. At the 10 s cutoff, one passenger was aboard car 1 and the other was waiting on floor 19. Car 1 had travelled 8 m from the entrance and reached floor 3. Car 2 had travelled 32 m empty towards floor 19 and reached floor 9. The export recorded 40 m of total travel, 32 m of empty travel and an unfinished run. Its passenger rows preserved the first boarding time and left the missing transfers blank.
+
+![Desktop replay at the ten-second cutoff showing the two cars in motion and a passenger waiting on floor 19](figures/stage-4-cutoff.jpg)
+
+*Figure 5-1. Desktop view of the nearest-car cutoff case. The number beside floor 19 is the waiting queue. The table gives each car's position, direction, door state, confirmed occupants and scale reading.*
+
+| Verification case | Observed outcome |
+| --- | --- |
+| Cutoff at 2.9, 3, 16.9 and 17 s in the single journey | The passenger was waiting, onboard, onboard and completed respectively. The 3 s record contained the full wait while the journey remained open. |
+| Six simultaneous morning requests, one per sector | All six cars departed at 6 s. At 7 s each was at floor coordinate 1.125 with one 75 kg occupant. The sum of waiting, onboard and completed passengers remained six at every event timestamp. |
+| A second passenger registered at 100 s for floor 5 to floor 1 | The last empty standby arrival occurred at 28 s, the last passenger alighted at 125 s and the final doors closed at 128 s, exhausting the calendar. |
+| A 150 kg car sampled during a rejected entry at 4.5 s | The physical scale read 170 kg while the confirmed occupant accounted for 80 kg. The second passenger still counted as waiting. |
+| Two boarding completions with waits of 120 and 121 s | The mean wait was 120.5 s, the interpolated P95 was 120.95 s and one of the two waits exceeded 120 s. |
+
+The full suite passed 119 cases with Python 3.13.7 on Windows, including the Tk controls and spawned worker. The three example inputs exercise service and measurement boundaries. The planned paired traffic comparisons require the independently calibrated and frozen workloads. [Stage 4 verification and reproduction record](../progress/stage-4-replay-export.md)
