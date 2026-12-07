@@ -15,14 +15,24 @@ from src.elevator.gui import Application
 ROOT = Path(__file__).resolve().parents[1]
 
 
-@pytest.fixture
-def app(tmp_path):
+@pytest.fixture(scope="module")
+def desktop():
     try:
         root = tk.Tk()
     except tk.TclError as exc:
         if "display" in str(exc).lower():
             pytest.skip(f"Tk desktop unavailable: {exc}")
         raise
+    root.withdraw()
+    try:
+        yield root
+    finally:
+        root.destroy()
+
+
+@pytest.fixture
+def app(desktop, tmp_path):
+    root = tk.Toplevel(desktop)
     client = Application(root, ROOT / "configs/short-journey.json", "T", tmp_path / "gui")
     root.update()
     try:
