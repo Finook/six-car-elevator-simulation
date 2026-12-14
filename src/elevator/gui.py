@@ -79,20 +79,23 @@ class Application:
         ttk.Label(title, textvariable=self.clock, font=("Consolas", 22, "bold")).pack(side="right")
         toolbar = ttk.Frame(page, padding=(0, 10))
         toolbar.pack(fill="x")
+        # Only the filename may shrink. Keep every action at its requested width.
+        toolbar.columnconfigure(1, weight=1)
         self.browse = ttk.Button(toolbar, text="选择场景…", command=self.choose)
-        self.browse.pack(side="left")
-        ttk.Label(toolbar, textvariable=self.filename).pack(side="left", padx=8)
-        ttk.Label(toolbar, text="策略").pack(side="left", padx=(12, 4))
+        self.file_label = ttk.Label(toolbar, textvariable=self.filename, width=1, anchor="w")
+        self.browse.grid(row=0, column=0)
+        self.file_label.grid(row=0, column=1, sticky="ew", padx=8)
+        ttk.Label(toolbar, text="策略").grid(row=0, column=2, padx=(12, 4))
         self.selector = ttk.Combobox(toolbar, textvariable=self.policy, values=tuple(POLICIES),
                                      width=4, state="readonly")
-        self.selector.pack(side="left")
+        self.selector.grid(row=0, column=3)
         self.selector.bind("<<ComboboxSelected>>", lambda _: self.invalidate())
         self.run_button = ttk.Button(toolbar, text="执行", style="Run.TButton", command=self.start)
-        self.run_button.pack(side="left", padx=8)
+        self.run_button.grid(row=0, column=4, padx=8)
         self.batch_button = ttk.Button(toolbar, text="批量运行 N / F / T", command=lambda: self.start(True))
-        self.batch_button.pack(side="left")
+        self.batch_button.grid(row=0, column=5)
         self.export_button = ttk.Button(toolbar, text="导出本次运行", command=self.export)
-        self.export_button.pack(side="right")
+        self.export_button.grid(row=0, column=6, padx=(8, 0))
         body = ttk.Frame(page)
         body.pack(fill="both", expand=True)
         body.columnconfigure(0, weight=3)
@@ -182,6 +185,7 @@ class Application:
             self.invalidate()
             self.path = Path(filename)
             self.filename.set(self.path.name)
+            self.status.set(f"已选择场景　{self.path.name}")
 
     def start(self, batch=False):
         if self.busy:

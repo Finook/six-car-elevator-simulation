@@ -63,17 +63,30 @@ def set_speed(app, speed):
     app.root.update()
 
 
-def test_toolbar_visibility(app, monkeypatch):
+def test_toolbar_visibility(app, monkeypatch, tmp_path):
+    config = json.loads(app.path.read_text(encoding="utf-8"))
+    config["passengers"] = str((app.path.parent / config["passengers"]).resolve())
     for width, name in [(850, "morning-experiment-configuration-version-01-block-0001.json"),
                         (1110, "a" * 95 + ".json")]:
-        monkeypatch.setattr("src.elevator.gui.filedialog.askopenfilename", lambda **_: name)
+        path = tmp_path / name
+        config["scenario_id"] = f"toolbar-{width}"
+        path.write_text(json.dumps(config), encoding="utf-8")
+        monkeypatch.setattr("src.elevator.gui.filedialog.askopenfilename", lambda **_: str(path))
         app.browse.invoke()
         app.root.geometry(f"{width}x730")
         app.root.update()
-        assert app.path.name == name
+        assert app.path == path
+        assert name in app.status.get()
+        assert 0 < app.file_label.winfo_width() < app.root.winfo_width()
         for button in (app.run_button, app.batch_button, app.export_button):
             assert button.winfo_ismapped()
             assert button.winfo_width() >= button.winfo_reqwidth()
+            assert button.winfo_x() + button.winfo_width() <= button.master.winfo_width()
+        app.run_button.invoke()
+        wait_for(app, lambda: app.replay is not None)
+        app.export_button.invoke()
+        wait_for(app, lambda: not app.busy)
+        assert summary(app.last_export)["scenario_id"] == config["scenario_id"]
 
 
 def test_pause_change_speed_replay_and_export_same_as_batch(app, tmp_path):
