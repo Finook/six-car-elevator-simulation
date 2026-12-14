@@ -63,6 +63,19 @@ def set_speed(app, speed):
     app.root.update()
 
 
+def test_toolbar_visibility(app, monkeypatch):
+    for width, name in [(850, "morning-experiment-configuration-version-01-block-0001.json"),
+                        (1110, "a" * 95 + ".json")]:
+        monkeypatch.setattr("src.elevator.gui.filedialog.askopenfilename", lambda **_: name)
+        app.browse.invoke()
+        app.root.geometry(f"{width}x730")
+        app.root.update()
+        assert app.path.name == name
+        for button in (app.run_button, app.batch_button, app.export_button):
+            assert button.winfo_ismapped()
+            assert button.winfo_width() >= button.winfo_reqwidth()
+
+
 def test_pause_change_speed_replay_and_export_same_as_batch(app, tmp_path):
     outputs = []
     for speed in ("1", "64"):
