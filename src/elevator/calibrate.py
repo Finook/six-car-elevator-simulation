@@ -2,48 +2,18 @@
 
 import argparse
 import json
-import os
 import platform
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import asdict
-from datetime import datetime, timezone
 from pathlib import Path
 from time import perf_counter
-from uuid import uuid4
 
 from .calibration import REPLICATES, Grid, Window, demand_levels, measure, passes, search
-from .export import code_version, write_csv, write_json
+from .checkpoint import cached, checksum, publish, save
+from .export import code_version, write_csv
+from .pilot import profile_runs
 from .scenario import digest
 from .traffic import MIXES, generate
-
-
-def checksum(value):
-    return digest(json.dumps(value, sort_keys=True, allow_nan=False).encode())
-
-
-def publish(path, value):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temp = path.with_suffix(f".{uuid4().hex}.tmp")
-    write_json(temp, value)
-    os.replace(temp, path)
-
-
-def cached(path, key):
-    try:
-        record = json.loads(path.read_text(encoding="utf-8"))
-        data = record["data"]
-        if data["key"] == key and record["sha256"] == checksum(data):
-            return data
-    except (ValueError, KeyError, OSError, TypeError):
-        pass
-    return None
-
-
-def save(path, key, commit, result):
-    data = {"key": key, "commit": commit, "finished_utc": datetime.now(timezone.utc).isoformat(),
-            **result}
-    publish(path, {"sha256": checksum(data), "data": data})
-    return data
 
 
 def environment(grid, version):
@@ -122,12 +92,19 @@ def main(argv=None):
     parser.add_argument("--workers", type=int, choices=REPLICATES, default=1)
     parser.add_argument("--first-rate", action="store_true",
                         help="only run the first morning rate as a restart check")
+    parser.add_argument("--timing", action="store_true",
+                        help="follow the complete search with 18 independent timing runs")
     args = parser.parse_args(argv)
+    if args.first_rate and args.timing:
+        parser.error("timing requires the complete grid search")
     try:
         grid = Grid(**json.loads(args.grid.read_text(encoding="utf-8-sig")))
         version = code_version()
         with ProcessPoolExecutor(max_workers=args.workers) as pool:
-            calibrate(args.output, version, grid, pool.map, args.first_rate)
+            summary = calibrate(args.output, version, grid, pool.map, args.first_rate)
+        if args.timing:
+            folder = args.output / checksum(summary["plan"])[:16]
+            profile_runs(folder, version, summary["provisional_rates_per_hour"])
     except (ValueError, TypeError, OSError) as exc:
         parser.exit(2, f"Calibration stopped: {exc}\n")
 
