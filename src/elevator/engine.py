@@ -7,6 +7,7 @@ from heapq import heappop, heappush
 from itertools import count
 from math import fsum, isfinite
 
+from .clock import seconds, ticks
 from .model import (LUNCH_SWITCH, Assignment, AssignmentDispatcher, CarView, Event, Passenger,
                     Period, Phase, Request, Settings, Snapshot, State, Stop)
 from .routes import feasible_route
@@ -38,9 +39,9 @@ class _Car:
     id: int
     floor: int = 1
     phase: Phase = Phase.IDLE
-    since: float = 0.0
-    due: float = 0.0
-    earliest_close: float = 0.0
+    since_tick: int = 0
+    due_tick: int = 0
+    earliest_close_tick: int = 0
     route: tuple[Stop, ...] = ()
     onboard: list[int] = field(default_factory=list)
     load: float = 0.0
@@ -56,7 +57,7 @@ class Engine:
         self.settings = settings
         self._dispatcher = dispatcher
         self._choose_standby = getattr(dispatcher, "choose_standby", None)
-        self.now = 0.0
+        self._tick = 0
         self.events: list[Event] = []
         self._calendar = []
         self._sequence = count()
@@ -65,16 +66,21 @@ class Engine:
         self._completed: dict[int, _Journey] = {}
         self._cars = [_Car(i + 1) for i in range(settings.cars)]
         if self._choose_standby is not None:
-            self._schedule(0.0, Priority.CLOCK, 0)
+            self._schedule(0, Priority.CLOCK, 0)
             if settings.period == Period.LUNCH:
-                self._schedule(LUNCH_SWITCH, Priority.CLOCK, 0)
+                self._schedule(ticks(LUNCH_SWITCH), Priority.CLOCK, 0)
         for p in passengers:
             p.validate(settings, self._inputs)
-            self._inputs[p.id] = p
-            self._schedule(p.arrival, Priority.ARRIVAL, p.id)
+            arrival = ticks(p.arrival)
+            self._inputs[p.id] = replace(p, arrival=seconds(arrival))
+            self._schedule(arrival, Priority.ARRIVAL, p.id)
 
-    def _schedule(self, time, priority, actor):
-        heappush(self._calendar, (time, priority, actor, next(self._sequence)))
+    @property
+    def now(self):
+        return seconds(self._tick)
+
+    def _schedule(self, tick: int, priority, actor):
+        heappush(self._calendar, (tick, priority, actor, next(self._sequence)))
 
     def _log(self, kind, car=None, passenger=None):
         load = None
@@ -90,10 +96,10 @@ class Engine:
         if car.phase == Phase.MOVING:
             target = car.route[0].floor
             direction = 1 if target > car.floor else -1
-            position = self.settings.position(car.floor, target, self.now - car.since)
-        return CarView(car.id, position, direction, car.phase, max(0.0, car.due - self.now),
+            position = self.settings.position(car.floor, target, seconds(self._tick - car.since_tick))
+        return CarView(car.id, position, direction, car.phase, seconds(max(0, car.due_tick - self._tick)),
                        car.route, tuple(car.onboard), car.load, car.locked,
-                       max(0.0, car.earliest_close - self.now), car.exclusive)
+                       seconds(max(0, car.earliest_close_tick - self._tick)), car.exclusive)
 
     def snapshot(self):
         return Snapshot(self.now, self.settings, tuple(self._view(c) for c in self._cars),
@@ -110,31 +116,35 @@ class Engine:
 
     def next_time(self):
         """Return the next effective timestamp, or None when the calendar is empty."""
+        tick = self._next_tick()
+        return None if tick is None else seconds(tick)
+
+    def _next_tick(self):
         # A served passenger's old deadline must not wake an idle simulation.
         while self._calendar:
-            time, priority, actor, _ = self._calendar[0]
+            tick, priority, actor, _ = self._calendar[0]
             if priority != Priority.DEADLINE:
-                return time
+                return tick
             journey = self._active.get(actor)
             if journey and journey.state == State.WAITING and not journey.recovery:
-                return time
+                return tick
             heappop(self._calendar)
         return None
 
     def step(self):
         """Process one timestamp atomically, including one dispatch round."""
-        time = self.next_time()
-        if time is None:
+        tick = self._next_tick()
+        if tick is None:
             return False
-        self.now = time
-        while self._calendar and self._calendar[0][0] == self.now:
+        self._tick = tick
+        while self._calendar and self._calendar[0][0] == tick:
             _, priority, actor, _ = heappop(self._calendar)
             if priority == Priority.PHYSICAL:
                 self._finish(self._cars[actor - 1])
             elif priority == Priority.ARRIVAL:
                 self._active[actor] = _Journey(self._inputs[actor])
                 self._log("registered", passenger=actor)
-                self._schedule(self.now + self.settings.recovery_wait, Priority.DEADLINE, actor)
+                self._schedule(tick + ticks(self.settings.recovery_wait), Priority.DEADLINE, actor)
             elif priority == Priority.DEADLINE:
                 if actor in self._active and self._active[actor].state == State.WAITING:
                     self._qualify(actor)
@@ -148,12 +158,13 @@ class Engine:
 
     def run(self, until=None):
         """Process all scheduled events up to and including an optional horizon."""
-        if until is not None and (not isfinite(until) or until < self.now):
+        if until is not None and (not isfinite(until) or until < 0 or ticks(until) < self._tick):
             raise ValueError("until must be finite and at or after the current time")
-        while (time := self.next_time()) is not None and (until is None or time <= until):
+        limit = None if until is None else ticks(until)
+        while (at := self._next_tick()) is not None and (limit is None or at <= limit):
             self.step()
-        if until is not None:
-            self.now = until
+        if limit is not None:
+            self._tick = limit
 
     def _dispatch(self):
         self._recover()
@@ -246,20 +257,20 @@ class Engine:
             raise RuntimeError("exclusive empty-car reservation failed")
         car.route = route
 
-    def _begin(self, car, phase, duration, event, passenger=None):
+    def _begin(self, car, phase, duration_ticks: int, event, passenger=None):
         car.phase = phase
-        car.since = self.now
-        car.due = self.now + duration
+        car.since_tick = self._tick
+        car.due_tick = self._tick + duration_ticks
         car.transfer_id = passenger
         self._log(event, car, passenger)
-        self._schedule(car.due, Priority.PHYSICAL, car.id)
+        self._schedule(car.due_tick, Priority.PHYSICAL, car.id)
 
     def _start_stop(self, car):
         target = car.route[0].floor
         if target != car.floor:
-            self._begin(car, Phase.MOVING, self.settings.travel_time(car.floor, target), "departed")
+            self._begin(car, Phase.MOVING, self.settings.travel_ticks(car.floor, target), "departed")
         else:
-            self._begin(car, Phase.OPENING, self.settings.opening, "opening")
+            self._begin(car, Phase.OPENING, ticks(self.settings.opening), "opening")
 
     def _finish(self, car):
         match car.phase:
@@ -267,13 +278,13 @@ class Engine:
                 car.floor = car.route[0].floor
                 self._log("arrived", car)
                 if car.route[0].pickups or car.route[0].dropoffs:
-                    self._begin(car, Phase.OPENING, self.settings.opening, "opening")
+                    self._begin(car, Phase.OPENING, ticks(self.settings.opening), "opening")
                 else:
                     car.route = car.route[1:]
                     car.phase = Phase.IDLE
             case Phase.OPENING:
                 self._log("opened", car)
-                car.earliest_close = self.now + self.settings.dwell
+                car.earliest_close_tick = self._tick + ticks(self.settings.dwell)
                 self._alight_or_lock(car)
             case Phase.ALIGHTING:
                 pid = car.transfer_id
@@ -293,7 +304,7 @@ class Engine:
                 self._log("rejected_exit_complete", car, car.transfer_id)
                 car.phase, car.transfer_id = Phase.READY, None
             case Phase.DWELL:
-                self._begin(car, Phase.CLOSING, self.settings.closing, "closing")
+                self._begin(car, Phase.CLOSING, ticks(self.settings.closing), "closing")
             case Phase.CLOSING:
                 self._log("closed", car)
                 car.route = car.route[1:]
@@ -311,7 +322,7 @@ class Engine:
             self._log("rejected", car, pid)
             self._qualify(pid)
             self._release(car, set(head.pickups))
-            self._begin(car, Phase.EXITING, self.settings.transfer, "rejected_exiting", pid)
+            self._begin(car, Phase.EXITING, ticks(self.settings.transfer), "rejected_exiting", pid)
             return
         car.onboard.append(pid)
         car.load = trial_kg
@@ -326,7 +337,7 @@ class Engine:
     def _alight_or_lock(self, car):
         head = car.route[0]
         if head.dropoffs:
-            self._begin(car, Phase.ALIGHTING, self.settings.transfer, "alighting", min(head.dropoffs))
+            self._begin(car, Phase.ALIGHTING, ticks(self.settings.transfer), "alighting", min(head.dropoffs))
             return
         car.locked = True
         ordered = sorted(head.pickups, key=lambda i: (self._inputs[i].arrival, i))
@@ -338,8 +349,8 @@ class Engine:
     def _board_or_dwell(self, car):
         head = car.route[0]
         if head.pickups:
-            self._begin(car, Phase.BOARDING, self.settings.transfer, "boarding", head.pickups[0])
-        elif car.earliest_close > self.now:
-            self._begin(car, Phase.DWELL, car.earliest_close - self.now, "dwelling")
+            self._begin(car, Phase.BOARDING, ticks(self.settings.transfer), "boarding", head.pickups[0])
+        elif car.earliest_close_tick > self._tick:
+            self._begin(car, Phase.DWELL, car.earliest_close_tick - self._tick, "dwelling")
         else:
-            self._begin(car, Phase.CLOSING, self.settings.closing, "closing")
+            self._begin(car, Phase.CLOSING, ticks(self.settings.closing), "closing")

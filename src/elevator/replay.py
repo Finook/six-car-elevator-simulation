@@ -3,6 +3,7 @@
 from collections import Counter
 from dataclasses import dataclass
 
+from .clock import elapsed, on_clock
 from .model import Phase
 
 
@@ -26,7 +27,7 @@ class DisplayCar:
     def position(self, settings, at):
         if self.target is None:
             return float(self.floor)
-        return settings.position(self.floor, self.target, at - self.departed_s)
+        return settings.position(self.floor, self.target, elapsed(at, self.departed_s))
 
 
 class Replay:
@@ -45,7 +46,7 @@ class Replay:
         self.completed = 0
 
     def seek(self, at):
-        at = min(max(0.0, at), self.run.trace_end_s)
+        at = on_clock(min(max(0.0, at), self.run.trace_end_s))
         if at < self.now:
             self.reset()
         events = self.run.events

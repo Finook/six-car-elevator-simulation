@@ -5,6 +5,8 @@ from enum import StrEnum
 from math import isfinite, sqrt
 from typing import Protocol
 
+from .clock import seconds, ticks
+
 
 class Period(StrEnum):
     MORNING = "morning"
@@ -48,6 +50,10 @@ class Settings:
                 raise ValueError(f"{name} must be finite and positive")
         if not isfinite(self.dwell) or self.dwell < 0:
             raise ValueError("dwell must be finite and nonnegative")
+        for name in ("opening", "closing", "transfer", "recovery_wait", "dwell"):
+            value = getattr(self, name)
+            if value and ticks(value) == 0:
+                raise ValueError(f"{name} rounds to zero at nanosecond resolution")
         if self.estimate_kg > self.max_kg:
             raise ValueError("the car must permit one estimated passenger")
         Period(self.period)
@@ -60,10 +66,19 @@ class Settings:
         return type(floor) is int and 1 <= floor <= self.floors
 
     def travel_time(self, start: int, target: int) -> float:
+        return seconds(self.travel_ticks(start, target))
+
+    def travel_ticks(self, start: int, target: int) -> int:
+        """Quantise each rest-to-rest segment once, before adding it to the clock."""
         distance = abs(target - start) * self.floor_height
         if distance < self.speed ** 2 / self.acceleration:
-            return 2 * sqrt(distance / self.acceleration)
-        return distance / self.speed + self.speed / self.acceleration
+            duration = 2 * sqrt(distance / self.acceleration)
+        else:
+            duration = distance / self.speed + self.speed / self.acceleration
+        interval = ticks(duration)
+        if start != target and not interval:
+            raise ValueError("travel time rounds to zero at nanosecond resolution")
+        return interval
 
     def position(self, start: int, target: int, elapsed: float) -> float:
         """Return the continuous floor coordinate during a rest-to-rest segment."""

@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass, field
 
+from .clock import seconds, ticks
 from .model import CarView, Phase, Request, Snapshot, Stop
 
 
@@ -13,55 +14,58 @@ class ServiceTimes:
 
 class RoutePredictor:
     def __init__(self, snapshot: Snapshot):
-        self.now = snapshot.now
+        self.start_tick = ticks(snapshot.now)
         self.settings = snapshot.settings
+        self.opening = ticks(self.settings.opening)
+        self.dwell = ticks(self.settings.dwell)
+        self.closing = ticks(self.settings.closing)
+        self.transfer = ticks(self.settings.transfer)
         self.order = {r.id: (r.arrival, r.id) for r in snapshot.requests}
 
     def _transfers(self, times, stop, start, earliest_close, phase, remaining):
-        """Advance from the first outstanding transfer to door closure."""
-        cfg = self.settings
-        time = start
+        """Advance in ticks, publishing transfer completions in seconds."""
+        tick = start
         for index, pid in enumerate(sorted(stop.dropoffs)):
-            time += remaining if phase == Phase.ALIGHTING and index == 0 else cfg.transfer
-            times.alighted[pid] = time
+            tick += remaining if phase == Phase.ALIGHTING and index == 0 else self.transfer
+            times.alighted[pid] = seconds(tick)
         for index, pid in enumerate(sorted(stop.pickups, key=self.order.__getitem__)):
-            time += remaining if phase == Phase.BOARDING and index == 0 else cfg.transfer
-            times.boarded[pid] = time
-        return max(time, earliest_close) + cfg.closing
+            tick += remaining if phase == Phase.BOARDING and index == 0 else self.transfer
+            times.boarded[pid] = seconds(tick)
+        return max(tick, earliest_close) + self.closing
 
     def predict(self, car: CarView, route: tuple[Stop, ...]) -> ServiceTimes:
         times = ServiceTimes()
-        time, floor = self.now, car.position
-        cfg = self.settings
+        tick, floor = self.start_tick, car.position
+        remaining = ticks(car.remaining)
         for index, stop in enumerate(route):
             phase = car.phase if index == 0 else Phase.IDLE
             if phase in (Phase.IDLE, Phase.MOVING):
-                time += car.remaining if phase == Phase.MOVING else cfg.travel_time(floor, stop.floor)
+                tick += remaining if phase == Phase.MOVING else self.settings.travel_ticks(floor, stop.floor)
                 floor = stop.floor
                 if not stop.pickups and not stop.dropoffs:
                     continue  # Finish committed motion without opening the doors.
-                time += cfg.opening
-                earliest_close = time + cfg.dwell
+                tick += self.opening
+                earliest_close = tick + self.dwell
             elif phase == Phase.OPENING:
-                time += car.remaining
-                earliest_close = time + cfg.dwell
+                tick += remaining
+                earliest_close = tick + self.dwell
             elif phase == Phase.CLOSING:
-                time += car.remaining
+                tick += remaining
                 continue
             else:
-                earliest_close = time + car.dwell_remaining
+                earliest_close = tick + ticks(car.dwell_remaining)
                 if phase == Phase.EXITING:
-                    time += car.remaining
-            time = self._transfers(times, stop, time, earliest_close, phase, car.remaining)
+                    tick += remaining
+            tick = self._transfers(times, stop, tick, earliest_close, phase, remaining)
         return times
 
 
 def service_cost(request: Request, car: CarView, original: ServiceTimes,
                  proposed: ServiceTimes, ride_weight: float) -> float:
     """Equation (3-2), measured at successful transfer completions."""
-    pickup = proposed.boarded[request.id]
-    wait = pickup - request.arrival
-    ride = proposed.alighted[request.id] - pickup
-    pickup_delay = sum(max(0.0, proposed.boarded[i] - t) for i, t in original.boarded.items())
-    alight_delay = sum(max(0.0, proposed.alighted[i] - original.alighted[i]) for i in car.onboard)
-    return wait + pickup_delay + ride_weight * (ride + alight_delay)
+    pickup = ticks(proposed.boarded[request.id])
+    wait = pickup - ticks(request.arrival)
+    ride = ticks(proposed.alighted[request.id]) - pickup
+    pickup_delay = sum(max(0, ticks(proposed.boarded[i]) - ticks(t)) for i, t in original.boarded.items())
+    alight_delay = sum(max(0, ticks(proposed.alighted[i]) - ticks(original.alighted[i])) for i in car.onboard)
+    return seconds(wait + pickup_delay) + ride_weight * seconds(ride + alight_delay)

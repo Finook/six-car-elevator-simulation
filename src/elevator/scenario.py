@@ -8,6 +8,7 @@ from dataclasses import asdict, dataclass, fields
 from math import isfinite
 from pathlib import Path
 
+from .clock import ticks
 from .controllers import FixedServiceCost, NearestCar, TimeAdaptive, sector
 from .model import Passenger, Period, Settings
 
@@ -65,8 +66,8 @@ def read_passengers(raw, settings, arrivals_until):
             arrival, mass = float(row["arrival_s"]), float(row["mass_kg"])
             passenger = Passenger(pid, arrival, origin, dest, mass)
             passenger.validate(settings, ids)
-            if arrival >= arrivals_until:
-                raise ValueError(f"arrival_s must be in [0, {arrivals_until})")
+            if ticks(arrival) >= ticks(arrivals_until):
+                raise ValueError(f"arrival_s must be in [0, {arrivals_until}) at nanosecond resolution")
             passengers.append(passenger)
             ids.add(pid)
     except (ValueError, csv.Error) as exc:
@@ -98,8 +99,8 @@ def load_scenario(path):
         settings = Settings(**{**options, "period": Period(options.get("period", "morning"))})
         arrivals = number(config.get("arrivals_until_s", 3600), "arrivals_until_s")
         cutoff = number(config.get("cutoff_s", 10800), "cutoff_s")
-        if not 0 < arrivals <= cutoff:
-            raise ValueError("require 0 < arrivals_until_s <= cutoff_s")
+        if not 0 < arrivals <= cutoff or not 0 < ticks(arrivals) <= ticks(cutoff):
+            raise ValueError("require 0 < arrivals_until_s <= cutoff_s at nanosecond resolution")
         traffic = config.get("traffic", {})
         if not isinstance(traffic, dict):
             raise ValueError("traffic must be an object containing input provenance")
