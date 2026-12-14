@@ -45,6 +45,8 @@ Repeat the same command after an interruption. The runner checks the source dige
 
 The command prints the output paths under `outputs/calibration/<plan-id>/`. Inspect `trials.csv` for individual counts and `summary.json` for the candidate rates and independent checks. A true `review_required` flag calls for investigation. With `--timing`, 18 serial pilot runs use independent inputs at the provisional rates. Their full exports and `timing.json` provide approximate runtime and storage budgets. The projections reuse baseline timings for changed settings, so heavily congested variants may cost more. The command leaves the formal benchmark unfrozen.
 
+The initial evening search passed at its original ceiling of 3,000 arrivals per hour. The approved grid now extends to 4,500. For existing runs from the original grid, `python -m src.extend_calibration outputs/calibration/<old-plan-id>` verifies the previous trials and copies them into the extended plan with their original provenance. This migration has already been performed on the project machine. Continue with the normal calibration command above.
+
 ## Desktop replay
 
 Launch the application from the repository root.

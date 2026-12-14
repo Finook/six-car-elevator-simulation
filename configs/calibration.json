@@ -1,6 +1,6 @@
 {
   "start_per_hour": 600,
-  "limit_per_hour": 3000,
+  "limit_per_hour": 4500,
   "coarse_step": 100,
   "fine_step": 10
 }
