@@ -67,3 +67,24 @@ def test_conflicting_check_is_flagged(tmp_path, monkeypatch):
     result = calibrate.calibrate(tmp_path, VERSION, GRID, map)
     assert result["review_required"]
     assert result["mixtures"]["morning"]["candidate_per_hour"] == 25
+
+
+def test_cli_connects_summary_to_timing(tmp_path, monkeypatch):
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+
+    grid = tmp_path / "test-grid.json"
+    grid.write_text(json.dumps(vars(GRID)))
+    monkeypatch.setattr(calibrate, "ProcessPoolExecutor",
+                        lambda **kw: nullcontext(SimpleNamespace(map=map)))
+    monkeypatch.setattr(calibrate, "code_version", lambda: VERSION)
+    monkeypatch.setattr(calibrate, "measure",
+                        lambda s: PASS if s.traffic["rate_per_hour"] < 30 else FAIL)
+    args = ["--grid", str(grid), "--output", str(tmp_path), "--timing"]
+    calibrate.main(args)
+    summary, = tmp_path.rglob("summary.json")
+    timing = json.loads(summary.with_name("timing.json").read_text())
+    assert timing["provisional_rates_per_hour"] == json.loads(summary.read_text())["provisional_rates_per_hour"]
+    assert len(timing["runs"]) == 18
+    with pytest.raises(SystemExit):
+        calibrate.main(args + ["--first-rate"])

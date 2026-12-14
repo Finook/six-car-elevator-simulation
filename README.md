@@ -14,6 +14,7 @@ The desktop application and command-line runner replay and export nearest-car (N
 - [Stage 3 hand calculation, dispatch examples and acceptance record](docs/progress/stage-3-controllers.md)
 - [Stage 4 desktop, replay and export acceptance record (Chinese)](docs/progress/stage-4-replay-export.md)
 - [Stage 4 boundary fixes and regression results (Chinese)](docs/progress/stage-4-boundary-fixes.md)
+- [Stage 5 calibration plan, pilot evidence and handover (Chinese)](docs/progress/stage-5-calibration.md)
 - [Project progress](docs/progress/PROGRESS.md) and [decision log](docs/progress/DECISIONS.md)
 - [Contributor handover and project layout](AGENTS.md)
 
@@ -29,6 +30,20 @@ py -3.13 -m venv .venv
 Run the test suite with `.\.venv\Scripts\python.exe -m pytest`. To reproduce the hand-calculated 1-to-5 journey, run `.\.venv\Scripts\python.exe -m pytest -v tests/test_motion.py`.
 
 Run `.\.venv\Scripts\python.exe -m pytest -q tests/test_time_boundaries.py tests/test_gui.py` for the decimal time and desktop checks. The desktop tests use a real Tk window and a spawned worker.
+
+## Independent calibration and timing
+
+Run this command in PowerShell at the repository root. The project owner runs the long job locally. Keep the source files and [grid](configs/calibration.json) unchanged during the job.
+
+```powershell
+.\.venv\Scripts\python.exe -m src.elevator.calibrate --workers 3 --timing
+```
+
+The F search uses five seeds for each stationary mixture and five separate seeds for boundary checks. Up to three seeds run concurrently in this example. Change the worker count to any integer from 1 to 5 as needed. For a short restart check, replace `--timing` with `--first-rate` to run only the first morning rate.
+
+Repeat the same command after an interruption. The runner checks the source digest, Python version, grid, scenario, passenger bytes and record checksum before reusing each completed seed. A model error interrupts the job. A measured rate that misses the threshold is a valid observation. The runner stops with a diagnostic if the grid contains no bracket.
+
+The command prints the output paths under `outputs/calibration/<plan-id>/`. Inspect `trials.csv` for individual counts and `summary.json` for the candidate rates and independent checks. A true `review_required` flag calls for investigation. With `--timing`, 18 serial pilot runs use independent inputs at the provisional rates. Their full exports and `timing.json` provide approximate runtime and storage budgets. The projections reuse baseline timings for changed settings, so heavily congested variants may cost more. The command leaves the formal benchmark unfrozen.
 
 ## Desktop replay
 

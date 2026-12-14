@@ -68,3 +68,28 @@ def test_stationary_generation(profile):
 def test_invalid_generation(args):
     with pytest.raises(ValueError):
         generate(*args)
+
+
+def test_switching_profile_and_truncated_mass_sample():
+    people = generate("lunch", 12000, "timing", 7, level="high").passengers
+    for half, expected in ((0, (0.2, 0.6)), (1, (0.6, 0.2))):
+        group = [p for p in people if int(p.arrival // 1800) == half]
+        assert len(group) == pytest.approx(6000, abs=400)
+        assert mean(p.origin == 1 for p in group) == pytest.approx(expected[0], abs=0.03)
+        assert mean(p.destination == 1 for p in group) == pytest.approx(expected[1], abs=0.03)
+    masses = [p.mass for p in people]
+    assert mean(masses) == pytest.approx(75.3, abs=0.75)
+    assert pstdev(masses) == pytest.approx(14.4, abs=0.75)
+    assert min(masses) > 40 and max(masses) < 120
+
+
+def test_formal_seed_namespace_is_unique_and_disjoint_from_calibration():
+    def seed(profile, purpose, repeat, level=None):
+        return generate(profile, 1, purpose, repeat, level=level).traffic["seed"]
+
+    official = {seed(p, "formal", i, level) for p in ("morning", "evening", "lunch")
+                for level in ("light", "high") for i in range(1, 31)}
+    calibration = {seed(p, purpose, i) for p in MIXES
+                   for purpose in ("search", "pilot", "check") for i in range(1, 6)}
+    assert len(official) == 180 and len(calibration) == 60
+    assert official.isdisjoint(calibration)

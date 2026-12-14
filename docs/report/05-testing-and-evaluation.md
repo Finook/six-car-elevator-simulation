@@ -77,3 +77,9 @@ The integer-second examples in Section 5.6 left a gap in the verification of sim
 The original toolbar also hid the export action in an 850-pixel window with a 59-character filename. The revised layout kept the controls visible in that case and in an 1110-pixel window with a 100-character filename. The desktop test ran both selected files, exported the results and checked each scenario identifier.
 
 The suite grew from 119 to 138 cases. Three consecutive runs passed all 138 cases on Windows. Separate checks reproduced the events, terminal status and service measures of 20 saved runs. The boundary cases establish the behaviour of the implementation under controlled inputs. Estimating the relative performance of N, F and T requires the planned paired experiments. [Regression record and reproduction commands](../progress/stage-4-boundary-fixes.md)
+
+## 5.8 Calibration checks
+
+A five-passenger trace placed one completed alighting and one registration at 1,800 s. The start snapshot recorded one waiting passenger. Another passenger completed alighting exactly at 5,400 s, when one passenger was onboard and one was still waiting. The window contained three registrations and two completions. Their difference matched the increase in backlog from one to two.
+
+The first morning grid point at 600 arrivals per hour produced 605, 595, 589, 552 and 641 registrations in the five measurement windows. The corresponding alighting counts were 608, 592, 590, 549 and 631. All five met the criterion. A second invocation reused all five records. This check establishes operation at one grid point only. Separate tests simulated an interruption, a damaged record, a missing bracket and disagreement on the independent check seeds. The Windows suite passed all 167 cases. [Stage 5 verification record](../progress/stage-5-calibration.md)
