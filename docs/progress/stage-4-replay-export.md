@@ -1,5 +1,7 @@
 # 阶段 4 · 界面、回放、导出与验证
 
+本文记录 2026 年 12 月 7 日的原始验收，标签 `stage-4-complete` 保留在 `48a077e`。12 月 14 日复核发现小数时间和长文件名问题，后续修复及 138 项测试结果见[阶段 4 发布后复验](stage-4-boundary-fixes.md)。
+
 负责人于 2026 年 12 月 6 日确认进入本阶段。以 `daf2334` 为基线，在 `stage-4-replay-export` 分支落实[开题报告 §3.3.3、§3.3.7–8](../proposal/proposal.md#section-245118854)及[系统模型 R7–R8](../requirements/system-model.md)。
 
 ## 编码前核算

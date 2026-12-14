@@ -22,6 +22,8 @@ Under D3, the engine fixes the boarding list when the last alighting passenger f
 
 ## 3.4 Planned verification and evaluation
 
+The boundary tests use a time shift to check the event order. With the morning policy settings held fixed and all cars initially idle at the entrance, shifting both registration times by the same amount should preserve each passenger's wait. A second check shifts the final alighting and the cutoff together. Completion at the cutoff counts as success. Moving the cutoff one clock tick earlier should leave the passenger onboard. These checks use a simulation resolution of one nanosecond and apply to all three policies.
+
 Verification began with hand-calculated event traces. One paired test held the registered journeys and the 1720 kg load of 23 occupants constant while varying the next entrant’s mass. Further tests placed registrations at the boarding-list cutoff and boarding completions at the recovery deadline. Chapter 5 reports the resulting traces and the six-car conservation checks. [Physical model verification](05-testing-and-evaluation.md)
 
 The planned benchmark has three traffic periods and two demand levels, with 30 independently generated passenger files per condition. Each file will be run once with each controller, giving 180 matched inputs and 540 runs. The primary outcome is the mean passenger wait within each completed run. T−F and T−N comparisons will use differences within the same input file. Empty travel, unfinished journeys at the cutoff and controller computation time will be recorded alongside service outcomes. Arrival-rate calibration and experimental measurements belong to later stages.

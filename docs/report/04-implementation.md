@@ -2,6 +2,8 @@
 
 ## 4.1 Event time and car movement
 
+The event calendar stores integer nanoseconds. The engine rounds registration times and individual action durations to the nearest nanosecond, resolving halfway values to the even tick. It adds the resulting integers to schedule completions. For example, opening the doors for 2 s from 0.28 s now ends on the same tick as a registration at 2.28 s. The route predictor uses the same segment durations and counts the remaining ticks of an action in progress. A travel time from equation (3-1) can incur up to half a nanosecond of rounding per segment.
+
 All six cars use one event calendar. Each moving car schedules its arrival at the target floor using the rest-to-rest travel time in equation (3-1). A car crossing an intermediate floor has a continuous position that the dispatcher can observe. It receives no stop event there. Later assignments can change the stops following the target. If recovery removes the only pickup at that target after departure, the car finishes the segment and continues with its revised route without opening its doors there.
 
 At each timestamp the engine processes physical completions, new registrations and recovery deadlines in that order. Numeric car and passenger identifiers resolve ties within each class. The engine then runs one dispatch round. Each accepted assignment updates the reservations before the dispatcher considers the next request. Pausing between timestamps retains the event calendar and any transfer or journey already underway.
@@ -28,11 +30,15 @@ At the start of lunch the centres are active. A clock event at 1800 s changes th
 
 ## 4.5 Desktop replay and the service endpoint
 
+The toolbar reserves space for the policy selector and action buttons. When the window narrows, the filename column shrinks. The status line shows the full filename on selection, and the worker receives the complete path.
+
 The Tkinter application and the command-line runner call the same scenario loader and run function. A desktop worker reads the saved passenger file, constructs the selected policy and advances the engine one timestamp at a time. At the last alighting completion or the absolute cutoff, it takes a snapshot and records each passenger's service times. If the cutoff falls inside a motion segment, the snapshot gives the position reached under the acceleration and speed limits at that instant. Events exactly at the cutoff take effect before the snapshot.
 
 The worker sends the ordered events, passenger service times and outcome to the desktop process through a queue. At a chosen replay time the application applies every event through that instant and evaluates each moving car's position from its departure floor, target and elapsed travel time. Seeking backwards restarts this calculation from the beginning of the trace. Changing the playback speed changes the time selected for display. A user can therefore pause during an overload exit and inspect the trial scale reading while the confirmed passenger count still reflects the last successful boarding.
 
 ## 4.6 Service measures and export
+
+The input CSV retains its original bytes. The exported timestamps express simulation ticks in seconds. To compute waiting and journey times the measurement layer subtracts the two tick counts before converting the interval to seconds. This keeps the strict long-wait test consistent with the engine's treatment of a boarding completion exactly 120 s after registration. The wall clock used to time controller calls is independent of the simulation clock.
 
 The service window starts at 0 s. It ends when the entire input cohort has alighted or the simulation reaches the configured cutoff. Passenger waiting time runs from registration to boarding completion. Journey time runs from registration to alighting completion. The 95th-percentile wait uses linear interpolation between adjacent sorted observations at index 0.95(n − 1), with zero-based indexing. The long-wait proportion counts waits strictly greater than 120 s. The summary records a full-cohort statistic when every endpoint required for that statistic is available. Individual passenger rows retain each available timestamp at cutoff.
 

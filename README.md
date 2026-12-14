@@ -13,6 +13,7 @@ The desktop application and command-line runner replay and export nearest-car (N
 - [Implementation chapter](docs/report/04-implementation.md), [verification chapter](docs/report/05-testing-and-evaluation.md) and [Stage 2 acceptance record](docs/progress/stage-2-event-engine.md)
 - [Stage 3 hand calculation, dispatch examples and acceptance record](docs/progress/stage-3-controllers.md)
 - [Stage 4 desktop, replay and export acceptance record (Chinese)](docs/progress/stage-4-replay-export.md)
+- [Stage 4 boundary fixes and regression results (Chinese)](docs/progress/stage-4-boundary-fixes.md)
 - [Project progress](docs/progress/PROGRESS.md) and [decision log](docs/progress/DECISIONS.md)
 - [Contributor handover and project layout](AGENTS.md)
 
@@ -26,6 +27,8 @@ py -3.13 -m venv .venv
 ```
 
 Run the test suite with `.\.venv\Scripts\python.exe -m pytest`. To reproduce the hand-calculated 1-to-5 journey, run `.\.venv\Scripts\python.exe -m pytest -v tests/test_motion.py`.
+
+Run `.\.venv\Scripts\python.exe -m pytest -q tests/test_time_boundaries.py tests/test_gui.py` for the decimal time and desktop checks. The desktop tests use a real Tk window and a spawned worker.
 
 ## Desktop replay
 
@@ -42,6 +45,8 @@ Use **选择场景…** to open `configs/cutoff.json` for the ten-second two-pas
 ## Scenario files and batch export
 
 Copy an example JSON to change a scenario. Its `passengers` path is relative to the JSON file. The UTF-8 CSV header is `id,arrival_s,origin,destination,mass_kg`. Arrival times satisfy `0 <= arrival_s < arrivals_until_s <= cutoff_s`. IDs must be unique, origin and destination distinct and served, and each passenger must fit in an empty car.
+
+Times are supplied and reported in seconds. The engine rounds each timestamp and action duration to the nearest nanosecond, with ties to even. The arrival window is exclusive at its upper bound and the cutoff is inclusive on that grid. Positive service durations must survive rounding. The minimum dwell may be set to zero. The export preserves the original input bytes even when a registration time is rounded. The controller runtime field `decision_ns` measures wall time separately.
 
 The `settings` object accepts the [model fields](src/elevator/model.py), including car and floor counts, floor height, motion limits, door timings, capacity and period (`morning`, `evening`, `lunch`). Missing fields take the model defaults. T uses the confirmed 19-floor sector formula for up to 18 cars. The `traffic` object carries input provenance, such as a generator seed, rate and profile proportions when available. The examples use hand-specified requests. Formal benchmark inputs will be generated after calibration.
 

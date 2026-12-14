@@ -62,4 +62,18 @@ Figure 5-1 shows two simultaneous registrations at opposite ends of the building
 | A 150 kg car sampled during a rejected entry at 4.5 s | The physical scale read 170 kg while the confirmed occupant accounted for 80 kg. The second passenger still counted as waiting. |
 | Two boarding completions with waits of 120 and 121 s | The mean wait was 120.5 s, the interpolated P95 was 120.95 s and one of the two waits exceeded 120 s. |
 
-The full suite passed 119 cases with Python 3.13.7 on Windows, including the Tk controls and spawned worker. The three example inputs exercise service and measurement boundaries. The planned paired traffic comparisons require the independently calibrated and frozen workloads. [Stage 4 verification and reproduction record](../progress/stage-4-replay-export.md)
+The initial Stage 4 release passed 119 cases with Python 3.13.7 on Windows, including the Tk controls and spawned worker. [Initial verification record](../progress/stage-4-replay-export.md)
+
+## 5.7 Decimal time and desktop regression tests
+
+The integer-second examples in Section 5.6 left a gap in the verification of simultaneous events. In a morning test, two passengers travelling from floor 1 to floor 5 registered at 0 s and 2 s. Moving both registrations 0.28 s later changed the second passenger's wait. Binary floating-point addition placed the opening completion at 2.2800000000000002 s, just after the registration at 2.28 s. The dispatcher could then assign the second passenger before the boarding list closed.
+
+| Test | Initial result | Result with integer ticks |
+| --- | --- | --- |
+| Second boarding after the 0.28 s shift | All three policies boarded the passenger at 4.28 s. | N and F boarded the passenger at 5.28 s and T at 9.28 s. Each wait matched the corresponding unshifted case. |
+| One passenger registered at 0.06 s with a cutoff at 17.06 s | All three runs ended with one passenger onboard. | All three finished at 17.06 s. A cutoff one nanosecond earlier left the passenger onboard. |
+| Registration at 8.3 s and boarding at 128.3 s with a 119 s opening | The long-wait fraction was 1. | The fraction was 0. Adding one nanosecond to the opening time raised it to 1. |
+
+The original toolbar also hid the export action in an 850-pixel window with a 59-character filename. The revised layout kept the controls visible in that case and in an 1110-pixel window with a 100-character filename. The desktop test ran both selected files, exported the results and checked each scenario identifier.
+
+The suite grew from 119 to 138 cases. Three consecutive runs passed all 138 cases on Windows. Separate checks reproduced the events, terminal status and service measures of 20 saved runs. The boundary cases establish the behaviour of the implementation under controlled inputs. Estimating the relative performance of N, F and T requires the planned paired experiments. [Regression record and reproduction commands](../progress/stage-4-boundary-fixes.md)
